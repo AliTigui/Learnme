@@ -184,6 +184,9 @@ class WishlistAPITests(APITestCase):
         self.assertEqual(added.status_code, 201, added.data)
         self.assertEqual(added.data["subtotal"], "300.00")
 
+        self.product.coordinate = 6
+        self.product.save(update_fields=["coordinate"])
+
         shared = guest.post(
             f"/store/api/wishlist/{created.data['id']}/share/", {}, format="json"
         )
@@ -197,6 +200,13 @@ class WishlistAPITests(APITestCase):
         self.assertEqual(public.data["item_count"], 2)
         self.assertEqual(public.data["owner_name"], "Guest")
         self.assertEqual(public.data["items"][0]["product"]["id"], self.product.id)
+
+        # Staff-facing storage location fields travel with public wishlist items
+        # so the store workspace can show where each saved product lives.
+        public_product = public.data["items"][0]["product"]
+        self.assertEqual(public_product["coordinate"], 6)
+        self.assertEqual(public_product["block_name"], f"Block {self.product.reference}")
+        self.assertEqual(public_product["subblock_name"], f"Subblock {self.product.reference}")
 
         # A different guest browser cannot see or edit these lists.
         stranger = APIClient()

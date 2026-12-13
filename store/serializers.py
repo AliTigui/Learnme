@@ -123,7 +123,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             "id", "name", "name_ar", "reference", "image", "description", "description_ar",
-            "quantity", "in_stock", "price", "subblock", "subblock_name", "subblock_name_ar",
+            "quantity", "coordinate", "in_stock", "price", "subblock", "subblock_name", "subblock_name_ar",
             "block_name", "block_name_ar", "category", "category_name", "category_name_ar",
             "subcategory", "subcategory_name", "subcategory_name_ar", "units_sold",
         ]
@@ -147,10 +147,10 @@ class StaffProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             "id", "name", "name_ar", "reference", "image", "description", "description_ar",
-            "quantity", "price", "purchase_price", "subblock", "subblock_name", "subblock_name_ar",
+            "quantity", "coordinate", "price", "purchase_price", "subblock", "subblock_name", "subblock_name_ar",
             "block_name", "block_name_ar", "price_change_reason",
         ]
-        read_only_fields = ["id", "quantity"]
+        read_only_fields = ["id", "quantity", "coordinate"]
 
     def validate_price(self, value):
         if value < 0:

@@ -10,6 +10,7 @@ export interface Product {
   description?: string
   description_ar?: string
   quantity: number
+  coordinate?: number
   price: string | number
   purchase_price?: string | number
   in_stock?: boolean

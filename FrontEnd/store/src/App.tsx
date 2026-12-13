@@ -4,11 +4,11 @@ import Modal from './components/Modal'
 import { useI18n } from './lib/i18n'
 import { SiteHeader, SiteFooter } from '../../shared/SiteChrome'
 import { getAccount, signOut } from '../../shared/account'
-import { currentLanguage, localized, translate } from '../../shared/localizer'
+import { currentLanguage, localized, translate, type Lang } from '../../shared/localizer'
 import { api, apiList, apiPage, downloadFile, imageUrl, login, paths } from './lib/api'
 import type {
   Cart, Customer, CustomerHistory, FacetCategory, Formation,
-  Product, ProductHistory, Proforma, PublicWishlist, Role, Sale, Season, SeasonKit, Wishlist,
+  Product, ProductHistory, Proforma, PublicWishlist, Role, Sale, Season, SeasonKit, Wishlist, WishlistItem,
 } from './types'
 import './App.css'
 
@@ -18,6 +18,7 @@ type AuthMode = 'login' | 'register'
 type SaleLine = { product: Product; quantity: number; finalPrice: string; discountReason: string }
 
 const homeHref = '/'
+const POS_PREFILL_KEY = 'learnme:pos-prefill'
 
 function sharedWishlistToken(): string | null {
   const match = window.location.pathname.match(/\/store\/wishlist\/([^/]+)\/?$/)
@@ -103,9 +104,38 @@ function StatusPill({ value }: { value: string }) {
 
 function ProductVisual({ product }: { product: Product }) {
   const source = imageUrl(product.image)
-  return source
-    ? <img className="product-visual-image" src={source} alt={localized(product, 'name', currentLanguage())} loading="lazy" />
-    : null
+  const name = localized(product, 'name', currentLanguage())
+  if (source) {
+    return <img className="product-visual-image" src={source} alt={name} loading="lazy" />
+  }
+  const glyph = (name.trim()[0] || 'L').toUpperCase()
+  return (
+    <div className="product-visual-placeholder" role="img" aria-label={name}>
+      <span aria-hidden="true">{glyph}</span>
+      <small>{product.reference}</small>
+    </div>
+  )
+}
+
+function storageLocation(product: Product, lang: Lang): string {
+  const block = localized(product, 'block_name', lang)
+  const subblock = localized(product, 'subblock_name', lang)
+  const place = [block, subblock].filter(Boolean).join(' / ') || 'Unassigned'
+  const shelf = Number(product.coordinate) > 0 ? ` · Shelf ${product.coordinate}` : ''
+  return `${place}${shelf}`
+}
+
+function LocationChip({ product, lang }: { product: Product; lang: Lang }) {
+  const block = localized(product, 'block_name', lang)
+  const subblock = localized(product, 'subblock_name', lang)
+  return (
+    <span className="location-chip" title={`Storage location: ${storageLocation(product, lang)}`}>
+      <span aria-hidden="true">⌖</span>
+      <b>{block || 'Unassigned'}</b>
+      {subblock && <><i>/</i><span>{subblock}</span></>}
+      {Number(product.coordinate) > 0 && <><i>·</i><span>Shelf {product.coordinate}</span></>}
+    </span>
+  )
 }
 
 function Alert({ text, onClose }: { text: string; onClose?: () => void }) {
@@ -130,6 +160,8 @@ function App() {
   const [cart, setCart] = useState<Cart | null>(null)
   const [wishlists, setWishlists] = useState<Wishlist[]>([])
   const [activeWishlistId, setActiveWishlistId] = useState<number | null>(null)
+  const [wishlistPicked, setWishlistPicked] = useState<number[] | null>(null)
+  const [publicWishlistPicked, setPublicWishlistPicked] = useState<number[] | null>(null)
   const [publicWishlist, setPublicWishlist] = useState<PublicWishlist | null>(null)
   const [publicWishlistError, setPublicWishlistError] = useState('')
   const [products, setProducts] = useState<Product[]>([])
@@ -156,6 +188,7 @@ function App() {
   const [productEditor, setProductEditor] = useState<Product | null>(null)
   const [productFocus, setProductFocus] = useState<Product | null>(null)
   const productPushed = useRef(false)
+  const posPrefillRef = useRef<Array<{ id: number; quantity: number }> | null>(null)
   const [newWishlistName, setNewWishlistName] = useState('')
   const [wishlistBusy, setWishlistBusy] = useState(false)
   const [publicWishlistLoading, setPublicWishlistLoading] = useState(Boolean(sharedWishlistToken()))
@@ -267,7 +300,22 @@ function App() {
     if (account.is_staff) {
       setRole('staff')
       setCustomerProfile(null)
-      setActiveStaffView('overview')
+      const prefillRaw = sessionStorage.getItem(POS_PREFILL_KEY)
+      if (prefillRaw) {
+        try {
+          const prefill = JSON.parse(prefillRaw)
+          if (Array.isArray(prefill) && prefill.length) {
+            posPrefillRef.current = prefill
+            setWorkspace(true)
+            setActiveStaffView('pos')
+          }
+        } catch {
+          /* Ignore malformed prefill payloads. */
+        }
+        sessionStorage.removeItem(POS_PREFILL_KEY)
+      } else {
+        setActiveStaffView('overview')
+      }
       return
     }
     try {
@@ -369,6 +417,39 @@ function App() {
       .finally(() => { if (active) setPublicWishlistLoading(false) })
     return () => { active = false }
   }, [wishlistToken])
+
+  useEffect(() => {
+    setWishlistPicked(null)
+  }, [activeWishlistId])
+
+  useEffect(() => {
+    setPublicWishlistPicked(null)
+  }, [publicWishlist?.id])
+
+  useEffect(() => {
+    const prefill = posPrefillRef.current
+    if (role !== 'staff' || !prefill?.length || !products.length) return
+    const lines: SaleLine[] = []
+    prefill.forEach((entry) => {
+      const product = products.find((item) => item.id === entry.id)
+      if (!product || product.quantity < 1) return
+      lines.push({
+        product,
+        quantity: Math.max(1, Math.min(Number(entry.quantity) || 1, product.quantity)),
+        finalPrice: String(product.price),
+        discountReason: '',
+      })
+    })
+    posPrefillRef.current = null
+    if (lines.length) {
+      setPosLines(lines)
+      setWorkspace(true)
+      setActiveStaffView('pos')
+      setNotice(`${lines.length} wishlist product${lines.length === 1 ? '' : 's'} loaded into a new sale.`)
+    } else {
+      setError('None of the selected wishlist products are currently available in stock.')
+    }
+  }, [products, role])
 
   useEffect(() => {
     let active = true
@@ -850,6 +931,49 @@ function App() {
   const staffProducts = products.filter((product) => `${product.name} ${product.name_ar ?? ''} ${product.reference}`.toLowerCase().includes(posSearch.toLowerCase()))
   const staffPosTotal = posLines.reduce((sum, line) => sum + Number(line.finalPrice || 0) * line.quantity, 0) + (posFulfillment === 'DELIVERY' ? Number(posShipping || 0) : 0)
 
+  const wishlistAvailableItems = activeWishlistItems.filter((item) => item.product.quantity > 0)
+  const wishlistSelectedIds = wishlistPicked ?? wishlistAvailableItems.map((item) => item.id)
+  const publicWishlistItems = publicWishlist?.items ?? []
+  const publicAvailableItems = publicWishlistItems.filter((item) => item.product.quantity > 0)
+  const publicSelectedIds = publicWishlistPicked ?? publicAvailableItems.map((item) => item.id)
+
+  function toggleWishlistPick(scope: 'customer' | 'public', itemId: number) {
+    const available = scope === 'public' ? publicAvailableItems : wishlistAvailableItems
+    const selected = scope === 'public' ? publicSelectedIds : wishlistSelectedIds
+    const next = selected.includes(itemId)
+      ? selected.filter((id) => id !== itemId)
+      : [...selected, itemId]
+    const valid = next.filter((id) => available.some((item) => item.id === id))
+    if (scope === 'public') setPublicWishlistPicked(valid)
+    else setWishlistPicked(valid)
+  }
+
+  function toggleAllWishlistPicks(scope: 'customer' | 'public') {
+    const available = scope === 'public' ? publicAvailableItems : wishlistAvailableItems
+    const selected = scope === 'public' ? publicSelectedIds : wishlistSelectedIds
+    const allPicked = available.length > 0 && available.every((item) => selected.includes(item.id))
+    const next = allPicked ? [] : available.map((item) => item.id)
+    if (scope === 'public') setPublicWishlistPicked(next)
+    else setWishlistPicked(next)
+  }
+
+  function startSaleFromWishlist(items: WishlistItem[]) {
+    const available = items.filter((item) => item.product.quantity > 0)
+    if (!available.length) {
+      setError('None of the selected wishlist products are currently available in stock.')
+      return
+    }
+    try {
+      sessionStorage.setItem(POS_PREFILL_KEY, JSON.stringify(
+        available.map((item) => ({ id: item.product.id, quantity: item.quantity })),
+      ))
+    } catch {
+      setError('The sale could not be prepared in this browser. Please try again.')
+      return
+    }
+    window.location.assign('/store/?workspace=1')
+  }
+
   function goToStaffView(view: StaffView) {
     setActiveStaffView(view)
     setError('')
@@ -985,10 +1109,87 @@ function App() {
   }
 
   function StaffPOS() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">POINT OF SALE</span><h1>Create a sale</h1><p>Select products, choose the customer, apply discounts, and record any cash collected.</p></div><span className="mini-pill">CASH PAYMENTS ONLY</span></div><div className="pos-layout"><section className="panel-card pos-products"><div className="panel-title-row"><div><span className="panel-kicker">SELECT ITEMS</span><h2>Product list</h2></div><span className="mini-pill">{staffProducts.length} FOUND</span></div><label className="search-box"><span>⌕</span><input value={posSearch} onChange={(event) => setPosSearch(event.target.value)} placeholder="Search products..." /></label><div className="pos-product-list">{staffProducts.slice(0, 40).map((product) => <button className="pos-product-row" type="button" key={product.id} disabled={product.quantity < 1} onClick={() => addPosLine(product)}><ProductVisual product={product} /><span><strong>{localized(product, 'name', lang)}</strong><small>{product.reference} · {product.quantity} in stock</small></span><b>{money(product.price)}</b><i>＋</i></button>)}</div></section><form className="panel-card pos-summary" onSubmit={(event) => void createSale(event)}><div className="panel-title-row"><div><span className="panel-kicker">SALE DETAILS</span><h2>Order summary</h2></div><span className="cart-count">{posLines.reduce((sum, line) => sum + line.quantity, 0)} items</span></div><label className="field-label">Customer account<select value={posCustomerId} onChange={(event) => setPosCustomerId(event.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)} · {customer.phone}</option>)}</select></label><label className="field-label">Fulfilment<select value={posFulfillment} onChange={(event) => setPosFulfillment(event.target.value as 'IN_STORE' | 'DELIVERY')}><option value="IN_STORE">Customer collects in store</option><option value="DELIVERY">Delivery</option></select></label>{posFulfillment === 'DELIVERY' && <div className="delivery-form-fields"><div className="form-two-col"><label className="field-label">Recipient<input required value={posDelivery.recipient_name} onChange={(event) => setPosDelivery({ ...posDelivery, recipient_name: event.target.value })} /></label><label className="field-label">Phone<input required value={posDelivery.phone} onChange={(event) => setPosDelivery({ ...posDelivery, phone: event.target.value })} /></label></div><label className="field-label">Address<input required value={posDelivery.address_line} onChange={(event) => setPosDelivery({ ...posDelivery, address_line: event.target.value })} /></label><div className="form-two-col"><label className="field-label">City<input required value={posDelivery.city} onChange={(event) => setPosDelivery({ ...posDelivery, city: event.target.value })} /></label><label className="field-label">Wilaya<input required value={posDelivery.wilaya} onChange={(event) => setPosDelivery({ ...posDelivery, wilaya: event.target.value })} /></label></div><div className="form-two-col"><label className="field-label">Carrier<select value={posDelivery.provider} onChange={(event) => setPosDelivery({ ...posDelivery, provider: event.target.value })}><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other</option></select></label><label className="field-label">Tracking number<input value={posDelivery.tracking_number} onChange={(event) => setPosDelivery({ ...posDelivery, tracking_number: event.target.value })} /></label></div></div>}
-          <div className="pos-line-list">{posLines.map((line) => <div className="pos-line" key={line.product.id}><div><strong>{localized(line.product, 'name', lang)}</strong><small>{line.product.reference} · {money(line.product.price)} list price</small></div><div className="pos-line-controls"><label>Qty<input type="number" min="1" max={line.product.quantity} value={line.quantity} onChange={(event) => updatePosLine(line.product.id, { quantity: Math.max(1, Math.min(line.product.quantity, Number(event.target.value))) })} /></label><label>Unit price<input type="number" min="0" max={line.product.price} step="0.01" value={line.finalPrice} onChange={(event) => updatePosLine(line.product.id, { finalPrice: event.target.value })} /></label><button type="button" aria-label="Remove item" onClick={() => setPosLines((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div>{Number(line.finalPrice) < Number(line.product.price) && <input className="discount-reason-input" required={Number(line.finalPrice) < Number(line.product.price)} value={line.discountReason} onChange={(event) => updatePosLine(line.product.id, { discountReason: event.target.value })} placeholder="Discount reason (required)" />}</div>)}</div>
-          {!posLines.length && <div className="pos-empty">Choose products from the list to begin.</div>}
-          <label className="field-label">Delivery fee (DA)<input type="number" min="0" step="0.01" value={posShipping} onChange={(event) => setPosShipping(event.target.value)} disabled={posFulfillment !== 'DELIVERY'} /></label><label className="field-label">Cash received now (DA)<input type="number" min="0" step="0.01" value={posCash} onChange={(event) => setPosCash(event.target.value)} placeholder="0.00" /></label><div className="order-total"><span>Current total</span><strong>{money(staffPosTotal)}</strong></div><button className="button button-primary full-button" type="submit" disabled={!posLines.length}>Confirm sale <span>→</span></button><p className="form-hint">Stock is deducted when the sale is confirmed. Any unpaid balance remains on the customer account.</p></form></div></>
+    const basketQty = posLines.reduce((sum, line) => sum + line.quantity, 0)
+    const basketSubtotal = posLines.reduce((sum, line) => sum + Number(line.finalPrice || 0) * line.quantity, 0)
+    const cash = Number(posCash || 0)
+    const change = cash - staffPosTotal
+
+    return (
+      <>
+        <div className="page-heading-row pos-heading">
+          <div><span className="page-kicker">POINT OF SALE</span><h1>Create a sale</h1><p>Build the basket, confirm the customer, and record the cash collected. Stock is deducted when you confirm.</p></div>
+          <span className="mini-pill">CASH PAYMENTS ONLY</span>
+        </div>
+        <div className="pos-layout">
+          <section className="panel-card pos-products">
+            <div className="panel-title-row"><div><span className="panel-kicker">SELECT ITEMS</span><h2>Product catalogue</h2></div><span className="mini-pill">{staffProducts.length} FOUND</span></div>
+            <label className="search-box pos-search"><span>⌕</span><input value={posSearch} onChange={(event) => setPosSearch(event.target.value)} placeholder="Search products by name or reference..." /></label>
+            <div className="pos-product-list">
+              {staffProducts.slice(0, 40).map((product) => {
+                const inBasket = posLines.find((line) => line.product.id === product.id)
+                return (
+                  <button className={`pos-product-row${inBasket ? ' in-basket' : ''}`} type="button" key={product.id} disabled={product.quantity < 1} onClick={() => addPosLine(product)}>
+                    <span className="pos-product-thumb"><ProductVisual product={product} /></span>
+                    <span className="pos-product-info">
+                      <strong>{localized(product, 'name', lang)}</strong>
+                      <small>{product.reference}</small>
+                      <LocationChip product={product} lang={lang} />
+                    </span>
+                    <span className="pos-product-side">
+                      <b>{money(product.price)}</b>
+                      <small className={product.quantity <= 5 ? 'pos-stock-low' : 'pos-stock-ok'}>{product.quantity < 1 ? 'Out of stock' : `${product.quantity} in stock`}</small>
+                    </span>
+                    <i aria-hidden="true">{inBasket ? `×${inBasket.quantity}` : '＋'}</i>
+                  </button>
+                )
+              })}
+            </div>
+            {!staffProducts.length && <div className="pos-empty">No products match “{posSearch}”. Try another search.</div>}
+          </section>
+
+          <form className="panel-card pos-summary" onSubmit={(event) => void createSale(event)}>
+            <div className="panel-title-row"><div><span className="panel-kicker">SALE DETAILS</span><h2>Order summary</h2></div><span className="cart-count">{basketQty} item{basketQty === 1 ? '' : 's'}</span></div>
+            <label className="field-label">Customer account<select value={posCustomerId} onChange={(event) => setPosCustomerId(event.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)} · {customer.phone}</option>)}</select></label>
+            <label className="field-label">Fulfilment<select value={posFulfillment} onChange={(event) => setPosFulfillment(event.target.value as 'IN_STORE' | 'DELIVERY')}><option value="IN_STORE">Customer collects in store</option><option value="DELIVERY">Delivery</option></select></label>
+            {posFulfillment === 'DELIVERY' && <div className="delivery-form-fields"><div className="form-two-col"><label className="field-label">Recipient<input required value={posDelivery.recipient_name} onChange={(event) => setPosDelivery({ ...posDelivery, recipient_name: event.target.value })} /></label><label className="field-label">Phone<input required value={posDelivery.phone} onChange={(event) => setPosDelivery({ ...posDelivery, phone: event.target.value })} /></label></div><label className="field-label">Address<input required value={posDelivery.address_line} onChange={(event) => setPosDelivery({ ...posDelivery, address_line: event.target.value })} /></label><div className="form-two-col"><label className="field-label">City<input required value={posDelivery.city} onChange={(event) => setPosDelivery({ ...posDelivery, city: event.target.value })} /></label><label className="field-label">Wilaya<input required value={posDelivery.wilaya} onChange={(event) => setPosDelivery({ ...posDelivery, wilaya: event.target.value })} /></label></div><div className="form-two-col"><label className="field-label">Carrier<select value={posDelivery.provider} onChange={(event) => setPosDelivery({ ...posDelivery, provider: event.target.value })}><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other</option></select></label><label className="field-label">Tracking number<input value={posDelivery.tracking_number} onChange={(event) => setPosDelivery({ ...posDelivery, tracking_number: event.target.value })} /></label></div></div>}
+            <div className="pos-basket-head"><span>Basket</span>{posLines.length > 0 && <button className="pos-clear" type="button" onClick={() => setPosLines([])}>Clear all</button>}</div>
+            <div className="pos-line-list">
+              {posLines.map((line, index) => (
+                <div className="pos-line" key={line.product.id}>
+                  <span className="pos-line-index">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="pos-line-body">
+                    <div className="pos-line-top">
+                      <div className="pos-line-name"><strong>{localized(line.product, 'name', lang)}</strong><small>{line.product.reference} · {money(line.product.price)} list price</small></div>
+                      <strong className="pos-line-subtotal">{money(Number(line.finalPrice || 0) * line.quantity)}</strong>
+                    </div>
+                    <LocationChip product={line.product} lang={lang} />
+                    <div className="pos-line-controls">
+                      <label>Qty<input type="number" min="1" max={line.product.quantity} value={line.quantity} onChange={(event) => updatePosLine(line.product.id, { quantity: Math.max(1, Math.min(line.product.quantity, Number(event.target.value))) })} /></label>
+                      <label>Unit price<input type="number" min="0" max={line.product.price} step="0.01" value={line.finalPrice} onChange={(event) => updatePosLine(line.product.id, { finalPrice: event.target.value })} /></label>
+                      <button className="pos-line-remove" type="button" aria-label="Remove item" onClick={() => setPosLines((current) => current.filter((item) => item.product.id !== line.product.id))}>Remove</button>
+                    </div>
+                    {Number(line.finalPrice) < Number(line.product.price) && <input className="discount-reason-input" required={Number(line.finalPrice) < Number(line.product.price)} value={line.discountReason} onChange={(event) => updatePosLine(line.product.id, { discountReason: event.target.value })} placeholder="Discount reason (required)" />}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {!posLines.length && <div className="pos-empty">Choose products from the catalogue to start the basket.</div>}
+            <div className="pos-totals">
+              <div><span>Subtotal</span><strong>{money(basketSubtotal)}</strong></div>
+              {posFulfillment === 'DELIVERY' && <div><span>Delivery fee</span><strong>{money(posShipping)}</strong></div>}
+              <div className="pos-grand-total"><span>Total due</span><strong>{money(staffPosTotal)}</strong></div>
+            </div>
+            <div className="pos-payment-fields">
+              <label className="field-label">Delivery fee (DA)<input type="number" min="0" step="0.01" value={posShipping} onChange={(event) => setPosShipping(event.target.value)} disabled={posFulfillment !== 'DELIVERY'} /></label>
+              <label className="field-label">Cash received now (DA)<input type="number" min="0" step="0.01" value={posCash} onChange={(event) => setPosCash(event.target.value)} placeholder="0.00" /></label>
+            </div>
+            {cash > 0 && change >= 0 && <div className="pos-change-note"><span>Change to give</span><strong>{money(change)}</strong></div>}
+            <button className="button button-primary full-button pos-confirm" type="submit" disabled={!posLines.length}>Confirm sale <span>→</span></button>
+            <p className="form-hint">Stock is deducted when the sale is confirmed. Any unpaid balance remains on the customer account.</p>
+          </form>
+        </div>
+      </>
+    )
   }
 
   function StaffSales() {
@@ -1025,6 +1226,8 @@ function App() {
     const list = activeWishlist
     const items = activeWishlistItems
     const publicLink = list ? (list.share_url || shareUrl(`/store/wishlist/${list.share_token}/`)) : ''
+    const selectedItems = items.filter((item) => wishlistSelectedIds.includes(item.id))
+    const allPicked = wishlistAvailableItems.length > 0 && wishlistAvailableItems.every((item) => wishlistSelectedIds.includes(item.id))
 
     return (
       <>
@@ -1059,8 +1262,12 @@ function App() {
           <section className="panel-card wishlist-detail">
             {!list ? <EmptyState title="Create your first wishlist" detail="Use the form on the left to start a list of products you love." /> : (
               <>
-                <div className="panel-title-row">
-                  <div><span className="panel-kicker">PUBLIC WISHLIST</span><h2>{list.name}</h2><p className="muted-copy">{list.item_count} item{list.item_count === 1 ? '' : 's'} in this list</p></div>
+                <div className="wishlist-detail-head">
+                  <div className="wishlist-detail-title">
+                    <span className="panel-kicker">PUBLIC WISHLIST</span>
+                    <h2>{list.name}</h2>
+                    <p>{items.length} product{items.length === 1 ? '' : 's'} saved · {money(list.subtotal)}</p>
+                  </div>
                   <div className="wishlist-detail-actions">
                     <button className="button button-secondary button-small" type="button" onClick={() => void shareWishlist(list)} disabled={wishlistBusy}>Share & copy link</button>
                     <a className="button button-secondary button-small" href={publicLink} target="_blank" rel="noreferrer">Open public page ↗</a>
@@ -1068,24 +1275,56 @@ function App() {
                 </div>
                 <div className="wishlist-share-note"><span>Anyone with this link can view the list</span><code>{publicLink}</code></div>
 
+                {role === 'staff' && items.length > 0 && (
+                  <div className="wishlist-staff-bar">
+                    <div className="wishlist-staff-copy">
+                      <span className="wishlist-staff-badge">STAFF TOOL</span>
+                      <strong>{selectedItems.length} of {wishlistAvailableItems.length} available product{wishlistAvailableItems.length === 1 ? '' : 's'} selected</strong>
+                      <small>Start a sale with these products already loaded in the store workspace.</small>
+                    </div>
+                    <div className="wishlist-staff-actions">
+                      <button className="button button-secondary button-small" type="button" onClick={() => toggleAllWishlistPicks('customer')} disabled={!wishlistAvailableItems.length}>{allPicked ? 'Clear selection' : 'Select all'}</button>
+                      <button className="button button-primary button-small" type="button" disabled={!selectedItems.length} onClick={() => startSaleFromWishlist(selectedItems)}>Create sale <span>→</span></button>
+                    </div>
+                  </div>
+                )}
+
                 {items.length ? (
                   <>
                     <div className="wishlist-item-list">
-                      {items.map((item) => (
-                        <div className="wishlist-item-row" key={item.id}>
-                          <div className="wishlist-item-product">
-                            <ProductVisual product={item.product} />
-                            <div><strong>{localized(item.product, 'name', lang)}</strong><small>{item.product.reference} · {money(item.product.price)} each</small></div>
+                      {items.map((item) => {
+                        const picked = wishlistSelectedIds.includes(item.id)
+                        const outOfStock = item.product.quantity < 1
+                        return (
+                          <div className={`wishlist-item-row${role === 'staff' ? ' staff-selectable' : ''}${role === 'staff' && picked ? ' is-picked' : ''}${outOfStock ? ' is-unavailable' : ''}`} key={item.id}>
+                            {role === 'staff' && (
+                              <label className="wishlist-pick" title={outOfStock ? 'Out of stock' : `Select ${localized(item.product, 'name', lang)}`}>
+                                <input type="checkbox" checked={picked} disabled={outOfStock} onChange={() => toggleWishlistPick('customer', item.id)} />
+                                <span aria-hidden="true" />
+                              </label>
+                            )}
+                            <div className="wishlist-item-product">
+                              <span className="wishlist-item-thumb"><ProductVisual product={item.product} /></span>
+                              <div className="wishlist-item-copy">
+                                <strong>{localized(item.product, 'name', lang)}</strong>
+                                <small>{item.product.reference} · {money(item.product.price)} each</small>
+                                {role === 'staff' && <LocationChip product={item.product} lang={lang} />}
+                              </div>
+                            </div>
+                            {role === 'staff' ? (
+                              <span className={`wishlist-stock-badge ${outOfStock ? 'out' : 'in'}`}>{outOfStock ? 'Out of stock' : `${item.product.quantity} in stock`}</span>
+                            ) : (
+                              <div className="quantity-control">
+                                <button type="button" onClick={() => void updateWishlistItem(list.id, item.id, item.quantity - 1)} disabled={wishlistBusy || item.quantity <= 1} aria-label="Decrease quantity">−</button>
+                                <span>{item.quantity}</span>
+                                <button type="button" onClick={() => void updateWishlistItem(list.id, item.id, item.quantity + 1)} disabled={wishlistBusy || item.quantity >= item.product.quantity} aria-label="Increase quantity">＋</button>
+                              </div>
+                            )}
+                            <strong className="wishlist-line-total">{money(item.line_total)}</strong>
+                            {role !== 'staff' && <button type="button" className="wishlist-remove" onClick={() => void removeWishlistItem(list.id, item.id)} disabled={wishlistBusy}>Remove</button>}
                           </div>
-                          <div className="quantity-control">
-                            <button type="button" onClick={() => void updateWishlistItem(list.id, item.id, item.quantity - 1)} disabled={wishlistBusy || item.quantity <= 1} aria-label="Decrease quantity">−</button>
-                            <span>{item.quantity}</span>
-                            <button type="button" onClick={() => void updateWishlistItem(list.id, item.id, item.quantity + 1)} disabled={wishlistBusy || item.quantity >= item.product.quantity} aria-label="Increase quantity">＋</button>
-                          </div>
-                          <strong className="wishlist-line-total">{money(item.line_total)}</strong>
-                          <button type="button" className="wishlist-remove" onClick={() => void removeWishlistItem(list.id, item.id)} disabled={wishlistBusy}>Remove</button>
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                     <div className="order-total"><span>Total for {list.item_count} item{list.item_count === 1 ? '' : 's'}</span><strong>{money(list.subtotal)}</strong></div>
                   </>
@@ -1129,16 +1368,27 @@ function App() {
   }
 
   function PublicWishlistPage() {
+    const items = publicWishlistItems
+    const selectedItems = items.filter((item) => publicSelectedIds.includes(item.id))
+    const allPicked = publicAvailableItems.length > 0 && publicAvailableItems.every((item) => publicSelectedIds.includes(item.id))
+
     return (
       <div className="store-app-shell" data-lang={lang} id="top">
         <SiteHeader current="store" lang={lang} onLanguage={setLanguage} />
         <main className="public-store-main public-wishlist-page" id="main-content">
           <div className="public-wishlist-card">
-            <div className="page-heading-row">
-              <div>
+            <div className="public-wishlist-hero">
+              <div className="public-wishlist-hero-copy">
                 <span className="page-kicker">SHARED WISHLIST</span>
                 <h1>{publicWishlist?.name || 'Shared wishlist'}</h1>
-                {publicWishlist && <p>Curated by {publicWishlist.owner_name} · {publicWishlist.item_count} item{publicWishlist.item_count === 1 ? '' : 's'}</p>}
+                {publicWishlist && <p>Curated by <strong>{publicWishlist.owner_name}</strong> · {publicWishlist.item_count} item{publicWishlist.item_count === 1 ? '' : 's'}</p>}
+                {publicWishlist && (
+                  <div className="wishlist-hero-stats">
+                    <span><b>{items.length}</b> product{items.length === 1 ? '' : 's'}</span>
+                    <span><b>{money(publicWishlist.subtotal)}</b> estimated total</span>
+                    <span><b>{dateLabel(publicWishlist.updated_at)}</b> updated</span>
+                  </div>
+                )}
               </div>
               <a className="button button-secondary" href="/store/">Browse the store <span>↗</span></a>
             </div>
@@ -1148,21 +1398,45 @@ function App() {
               <EmptyState title="Wishlist unavailable" detail={publicWishlistError} action={<a className="text-button" href="/store/">Go to the store →</a>} />
             ) : publicWishlist ? (
               <>
-                {publicWishlist.items.length ? (
-                  <div className="wishlist-item-list">
-                    {publicWishlist.items.map((item) => (
-                      <div className="wishlist-item-row" key={item.id}>
-                        <div className="wishlist-item-product">
-                          <ProductVisual product={item.product} />
-                          <div>
-                            <strong>{localized(item.product, 'name', lang)}</strong>
-                            <small>{item.product.reference} · {money(item.product.price)} each · {localized(item.product, 'category_name', lang) || localized(item.product, 'block_name', lang)}</small>
+                {role === 'staff' && items.length > 0 && (
+                  <div className="wishlist-staff-bar">
+                    <div className="wishlist-staff-copy">
+                      <span className="wishlist-staff-badge">STAFF TOOL</span>
+                      <strong>{selectedItems.length} of {publicAvailableItems.length} available product{publicAvailableItems.length === 1 ? '' : 's'} selected</strong>
+                      <small>Start a store sale with these products already loaded. Storage locations are shown below.</small>
+                    </div>
+                    <div className="wishlist-staff-actions">
+                      <button className="button button-secondary button-small" type="button" onClick={() => toggleAllWishlistPicks('public')} disabled={!publicAvailableItems.length}>{allPicked ? 'Clear selection' : 'Select all'}</button>
+                      <button className="button button-primary button-small" type="button" disabled={!selectedItems.length} onClick={() => startSaleFromWishlist(selectedItems)}>Create sale <span>→</span></button>
+                    </div>
+                  </div>
+                )}
+                {items.length ? (
+                  <div className="wishlist-item-list public-wishlist-list">
+                    {items.map((item) => {
+                      const picked = publicSelectedIds.includes(item.id)
+                      const outOfStock = item.product.quantity < 1
+                      return (
+                        <div className={`wishlist-item-row${role === 'staff' ? ' staff-selectable' : ''}${role === 'staff' && picked ? ' is-picked' : ''}${outOfStock ? ' is-unavailable' : ''}`} key={item.id}>
+                          {role === 'staff' && (
+                            <label className="wishlist-pick" title={outOfStock ? 'Out of stock' : `Select ${localized(item.product, 'name', lang)}`}>
+                              <input type="checkbox" checked={picked} disabled={outOfStock} onChange={() => toggleWishlistPick('public', item.id)} />
+                              <span aria-hidden="true" />
+                            </label>
+                          )}
+                          <div className="wishlist-item-product">
+                            <span className="wishlist-item-thumb"><ProductVisual product={item.product} /></span>
+                            <div className="wishlist-item-copy">
+                              <strong>{localized(item.product, 'name', lang)}</strong>
+                              <small>{item.product.reference} · {money(item.product.price)} each{localized(item.product, 'category_name', lang) ? ` · ${localized(item.product, 'category_name', lang)}` : ''}</small>
+                              {role === 'staff' && <LocationChip product={item.product} lang={lang} />}
+                            </div>
                           </div>
+                          <span className="wishlist-qty-label">× {item.quantity}</span>
+                          <strong className="wishlist-line-total">{money(item.line_total)}</strong>
                         </div>
-                        <span className="wishlist-qty-label">× {item.quantity}</span>
-                        <strong className="wishlist-line-total">{money(item.line_total)}</strong>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 ) : <EmptyState title="This wishlist is empty" detail="The owner has not added any products yet." />}
                 <div className="order-total"><span>Total for {publicWishlist.item_count} item{publicWishlist.item_count === 1 ? '' : 's'}</span><strong>{money(publicWishlist.subtotal)}</strong></div>
