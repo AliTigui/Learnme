@@ -579,3 +579,9 @@ html[data-theme="dark"] body .pos-grand-total strong { color: #8fd7d5; }
 html[data-theme="dark"] body .pos-change-note { background: #153028; border-color: #2c5a44; color: #9fe0bd; }
 html[data-theme="dark"] body .public-wishlist-card .muted-copy,
 html[data-theme="dark"] body .pos-summary .form-hint { color: var(--muted); }
+
+/* Selected category/tag filter chips on the formations catalogue. */
+html[data-theme="dark"] body .selected-filter-label { color: var(--muted); }
+html[data-theme="dark"] body .selected-filter-chip { background: #162a32; border-color: #2b5b64; color: var(--navy); }
+html[data-theme="dark"] body .selected-filter-chip button { background: #1e3b45; color: var(--navy); }
+html[data-theme="dark"] body .selected-filter-chip button:hover { background: #2b7d86; color: #fff; }

@@ -3,10 +3,10 @@ import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight, ArrowUpRight, Award, Bell, BookOpen, CalendarDays, Check, CheckCircle2,
-  ChevronDown, ChevronRight, CircleHelp, Clock3, Cpu, Download, Filter, GraduationCap, Grid2X2,
+  ChevronDown, ChevronRight, CircleHelp, Clock3, Cpu, Download, Filter, GraduationCap,
   Layers3, LayoutDashboard, Mail, Menu, Phone, Play, Plus, Search,
   Users, X, ClipboardCheck, BookMarked, CalendarCheck,
-  ChartNoAxesCombined, Edit3, Bot, Code2, Laptop, Share2,
+  ChartNoAxesCombined, Edit3, Share2,
 } from "lucide-react";
 import { useI18n } from "./lib/i18n";
 import { SiteHeader, SiteFooter } from "../../shared/SiteChrome";
@@ -302,7 +302,6 @@ const dateTimeLabel = (value: string | null | undefined) => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" });
 };
 const slugify = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-const categoryIcon = (index: number) => [Grid2X2, Cpu, Bot, Code2, Laptop][index % 5];
 
 function shareLink(path: string): string {
   return new URL(path, window.location.origin).href;
@@ -378,8 +377,8 @@ function App() {
   const [tags, setTags] = useState<Tag[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [tagFilter, setTagFilter] = useState("");
+  const [categoryFilters, setCategoryFilters] = useState<string[]>([]);
+  const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [levelFilter, setLevelFilter] = useState("");
   const [sort, setSort] = useState("title");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -554,12 +553,12 @@ function App() {
     const term = search.trim().toLowerCase();
     return formations.filter((formation) => {
       const matchesTerm = !term || [formation.title, formation.title_ar, formation.short_description, formation.short_description_ar, formation.description, formation.description_ar, ...formation.categories.flatMap((item) => [item.name, item.name_ar]), ...formation.tags.flatMap((item) => [item.name, item.name_ar])].join(" ").toLowerCase().includes(term);
-      const matchesCategory = !categoryFilter || formation.categories.some((item) => String(item.id) === categoryFilter);
-      const matchesTag = !tagFilter || formation.tags.some((item) => String(item.id) === tagFilter);
+      const matchesCategory = !categoryFilters.length || formation.categories.some((item) => categoryFilters.includes(String(item.id)));
+      const matchesTag = !tagFilters.length || formation.tags.some((item) => tagFilters.includes(String(item.id)));
       const matchesLevel = !levelFilter || formation.level === levelFilter;
       return formation.is_published && matchesTerm && matchesCategory && matchesTag && matchesLevel;
     }).sort((a, b) => sort === "price-low" ? Number(a.price) - Number(b.price) : sort === "price-high" ? Number(b.price) - Number(a.price) : sort === "hours" ? a.duration_hours - b.duration_hours : a.title.localeCompare(b.title));
-  }, [formations, search, categoryFilter, tagFilter, levelFilter, sort]);
+  }, [formations, search, categoryFilters, tagFilters, levelFilter, sort]);
 
   const selected = formations.find((item) => item.id === selectedId) ?? null;
   const displayName = profile?.full_name || profile?.first_name || (role === "worker" ? "School staff" : "Learner");
@@ -685,7 +684,9 @@ function App() {
   const pendingCount = enrollments.filter((item) => ["APPLIED", "CONTACTED", "SELECTED", "PAYMENT_PENDING"].includes(item.status)).length;
   const totalCapacity = seasons.reduce((sum, season) => sum + season.capacity, 0);
   const totalEnrolled = seasons.reduce((sum, season) => sum + season.confirmed_count, 0);
-  const categoryChoices = [{ id: "", name: "All topics" }, ...categories.map((item) => ({ id: String(item.id), name: localized(item, "name") }))];
+  const selectedCategories = categories.filter((category) => categoryFilters.includes(String(category.id)));
+  const selectedTags = tags.filter((tag) => tagFilters.includes(String(tag.id)));
+  const activeFilterCount = categoryFilters.length + tagFilters.length + (levelFilter ? 1 : 0);
 
   return <div className="app-shell formations-product" data-lang={lang} id="top">
     <SiteHeader current="formations" lang={lang} onLanguage={setLanguage} staff={role === "worker"} onLogin={() => setAuthMode("login")} />
@@ -718,19 +719,28 @@ function App() {
         <section className="catalogue-section section-wrap" id="catalogue">
           <div className="catalogue-toolbar">
             <div className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search formations, skills or topics..." />{search && <button onClick={() => setSearch("")}><X size={15} /></button>}</div>
-            <button className={`filter-toggle ${showFilters ? "selected" : ""}`} onClick={() => setShowFilters(!showFilters)}><Filter size={17} /> Filters <span>{(categoryFilter ? 1 : 0) + (levelFilter ? 1 : 0) + (tagFilter ? 1 : 0)}</span></button>
+            <button className={`filter-toggle ${showFilters ? "selected" : ""}`} onClick={() => setShowFilters(!showFilters)}><Filter size={17} /> Filters <span>{activeFilterCount}</span></button>
             <div className="sort-select"><span>Sort by</span><SelectMenu label="Sort formations" value={sort} onChange={setSort} options={[{ value: "title", label: "Name" }, { value: "price-low", label: "Price: low to high" }, { value: "price-high", label: "Price: high to low" }, { value: "hours", label: "Duration" }]} /></div>
           </div>
           {showFilters && <div className="filter-panel">
-            <div><label>Category</label><SelectMenu label="Filter by category" value={categoryFilter} onChange={setCategoryFilter} options={categoryChoices.map((item) => ({ value: item.id, label: item.name }))} /></div>
-            <div><label>Tag</label><SelectMenu label="Filter by tag" value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((tag) => ({ value: String(tag.id), label: `#${localized(tag, "name")}` }))]} /></div>
+            <div><label>Categories</label><MultiSelectMenu label="Filter by categories" values={categoryFilters} onChange={setCategoryFilters} options={categories.map((category) => ({ value: String(category.id), label: localized(category, "name") }))} placeholder="All categories" /></div>
+            <div><label>Tags</label><MultiSelectMenu label="Filter by tags" values={tagFilters} onChange={setTagFilters} options={tags.map((tag) => ({ value: String(tag.id), label: `#${localized(tag, "name")}` }))} placeholder="All tags" /></div>
             <div><label>Experience level</label><div className="filter-chips">{LEVELS.map((level) => <button key={level.value || "all"} className={levelFilter === level.value ? "chosen" : ""} onClick={() => setLevelFilter(level.value)}>{level.label}</button>)}</div></div>
-            <button className="clear-filters" onClick={() => { setCategoryFilter(""); setLevelFilter(""); setTagFilter(""); setSearch(""); }}>Clear all</button>
+            <button className="clear-filters" onClick={() => { setCategoryFilters([]); setLevelFilter(""); setTagFilters([]); setSearch(""); }}>Clear all</button>
           </div>}
-          <div className="category-row">{categoryChoices.map((item, index) => { const Icon = categoryIcon(index); return <button key={item.id || "all"} className={`category-pill ${categoryFilter === item.id ? "active" : ""}`} onClick={() => setCategoryFilter(item.id)}><Icon size={15} /> {item.name}</button>; })}</div>
+          {(selectedCategories.length > 0 || selectedTags.length > 0) && <div className="selected-filters">
+            {selectedCategories.length > 0 && <div className="selected-filter-row">
+              <span className="selected-filter-label">Categories</span>
+              <div className="selected-filter-chips">{selectedCategories.map((category) => <span className="selected-filter-chip" key={category.id}>{localized(category, "name")}<button type="button" aria-label={`Remove ${localized(category, "name")} filter`} onClick={() => setCategoryFilters((current) => current.filter((id) => id !== String(category.id)))}><X size={13} /></button></span>)}</div>
+            </div>}
+            {selectedTags.length > 0 && <div className="selected-filter-row">
+              <span className="selected-filter-label">Tags</span>
+              <div className="selected-filter-chips">{selectedTags.map((tag) => <span className="selected-filter-chip" key={tag.id}>#{localized(tag, "name")}<button type="button" aria-label={`Remove #${localized(tag, "name")} filter`} onClick={() => setTagFilters((current) => current.filter((id) => id !== String(tag.id)))}><X size={13} /></button></span>)}</div>
+            </div>}
+          </div>}
           {error && <div className="inline-error">{error}</div>}
           <div className="results-meta"><span><b>{loading ? "…" : visibleFormations.length}</b> formations</span></div>
-          {visibleFormations.length ? <div className="formation-grid">{visibleFormations.map((formation) => <FormationCard key={formation.id} formation={formation} canSave={role === "student"} saved={wishlist.some((item) => item.formation === formation.id)} onOpen={() => openFormation(formation)} onSave={() => void toggleWishlist(formation)} onShare={() => void shareFormation(formation)} />)}</div> : !loading && <EmptyState title="No formations found" body="Try a different search or clear your filters." action={() => { setSearch(""); setCategoryFilter(""); setLevelFilter(""); setTagFilter(""); }} />}
+          {visibleFormations.length ? <div className="formation-grid">{visibleFormations.map((formation) => <FormationCard key={formation.id} formation={formation} canSave={role === "student"} saved={wishlist.some((item) => item.formation === formation.id)} onOpen={() => openFormation(formation)} onSave={() => void toggleWishlist(formation)} onShare={() => void shareFormation(formation)} />)}</div> : !loading && <EmptyState title="No formations found" body="Try a different search or clear your filters." action={() => { setSearch(""); setCategoryFilters([]); setLevelFilter(""); setTagFilters([]); }} />}
         </section>
         <section className="formation-program-note section-wrap"><div><h2>Looking for a longer learning path?</h2><p>Programs bring related formations together in a structured sequence.</p></div><button className="outline-btn" onClick={() => go("programs")}>View programs <ArrowRight size={16} /></button></section>
         <section className="why-section section-wrap" id="why"><div className="section-heading"><div><div className="eyebrow">THE LEARN ME WAY</div><h2>Knowledge is good.<br /><span>Knowing how is better.</span></h2></div><p className="heading-side">We believe the best way to learn is to get your hands busy, ask better questions, and turn ideas into things that work.</p></div><div className="why-grid"><WhyCard icon={<Cpu />} number="01" title="Learn by doing" text="Work with real tools, components and technology—not just slides." /><WhyCard icon={<Users />} number="02" title="Learn together" text="Grow with supportive instructors and a community of curious minds." /><WhyCard icon={<Award />} number="03" title="Build confidence" text="Finish with practical projects that show what you can do." /></div></section>
