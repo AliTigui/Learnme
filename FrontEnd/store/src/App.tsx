@@ -1215,7 +1215,7 @@ function App() {
   }
 
   function CustomerShop() {
-    return <>{ShopGrid()}{role === 'guest' && <section className="guest-order-note"><div><span className="page-kicker">SAVE NOW, SIGN IN LATER</span><h2>Build a wishlist and share it with anyone.</h2><p>Tap the heart on any product to save it — no account needed. Create as many lists as you like and send the public link to family or friends. An account is only required when you are ready to place an order.</p></div><div className="guest-order-actions"><button className="button button-secondary" type="button" onClick={() => setActiveCustomerView('wishlist')}>Open my wishlists <span>♡</span></button><button className="button button-primary" type="button" onClick={() => { setAuthMode('register'); setAuthOpen(true) }}>Create an account <span>↗</span></button></div></section>}</>
+    return <>{ShopGrid()}</>
   }
 
   function CustomerCart() {
