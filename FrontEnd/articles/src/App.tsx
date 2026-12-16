@@ -179,7 +179,7 @@ function Library({ categories, tags }: { categories: Taxonomy[]; tags: Taxonomy[
           <p>{filtered ? tr('Try another search or explore a different topic.', 'جرّب بحثاً آخر أو استكشف موضوعاً مختلفاً.') : tr('New guides and stories will appear here as they are published.', 'ستظهر الأدلة والمقالات الجديدة هنا عند نشرها.')}</p>
           {filtered && <button className="btn btn-outline btn-small" onClick={reset}>{tr('Show all articles', 'عرض كل المقالات')}</button>}</div>}
     </section>
-    <section className="lm-wrap"><div className="blog-callout"><BookOpen size={36} /><div><h2>{tr('From reading to doing.', 'من القراءة إلى التطبيق.')}</h2><p>{tr('Put your new ideas into practice with a Learn Me formation.', 'طبّق أفكارك الجديدة في دورات Learn Me.')}</p></div><a className="btn btn-primary" href="/formations/">{tr('Explore formations', 'استكشف الدورات')} <ArrowRight size={17} /></a></div></section>
+    <section className="lm-wrap"><div className="blog-callout"><BookOpen size={36} /><div><h2>{tr('From reading to doing.', 'من القراءة إلى التطبيق.')}</h2><p>{tr('Put your new ideas into practice with a Learn Me course.', 'طبّق أفكارك الجديدة في دورات Learn Me.')}</p></div><a className="btn btn-primary" href="/courses/">{tr('Explore courses', 'استكشف الدورات')} <ArrowRight size={17} /></a></div></section>
   </main>
 }
 
@@ -248,7 +248,7 @@ function Reader({ article, canEdit }: { article: Article; canEdit: boolean }) {
         {headings.length > 0 && <section className="panel table-of-contents"><span className="section-kicker">{tr('IN THIS ARTICLE', 'في هذا المقال')}</span><nav aria-label="Table of contents">{headings.map(heading => <a key={heading.id} href={`#${heading.id}`}>{heading.title}</a>)}</nav></section>}
         <section><h2>{tr('Keep reading', 'اقرأ أيضاً')}</h2>
           {article.related_articles?.length ? article.related_articles.map(item => <ArticleCard key={item.id} article={item} />)
-            : <div className="panel"><p>{tr('More ideas are on their way. Explore our practical formations in the meantime.', 'المزيد من الأفكار قريباً. استكشف دوراتنا العملية في هذه الأثناء.')}</p><a className="text-btn" href="/formations/">{tr('Explore formations', 'استكشف الدورات')} →</a></div>}
+            : <div className="panel"><p>{tr('More ideas are on their way. Explore our practical courses in the meantime.', 'المزيد من الأفكار قريباً. استكشف دوراتنا العملية في هذه الأثناء.')}</p><a className="text-btn" href="/courses/">{tr('Explore courses', 'استكشف الدورات')} →</a></div>}
         </section>
       </aside>
     </div>

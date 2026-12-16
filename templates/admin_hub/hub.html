@@ -80,6 +80,10 @@
   .card-stock .hub-card-badge{background:var(--green-soft);color:var(--green)}
   .card-stock .hub-card-url{color:#1d6647;border-color:#b2d9c7;background:#f4fbf7}
   .card-stock .hub-card-url:hover{background:var(--green-soft);border-color:#7ec4a6}
+  .card-store .hub-card-icon{background:#f2efff;color:#6f63b8}
+  .card-store .hub-card-badge{background:#f2efff;color:#6f63b8}
+  .card-store .hub-card-url{color:#5a4ea3;border-color:#d8d2f2;background:#faf9ff}
+  .card-store .hub-card-url:hover{background:#f2efff;border-color:#b8ace8}
 
   .hub-super-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
   .hub-super-card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 20px;display:flex;align-items:center;gap:14px;text-decoration:none;color:inherit;transition:.2s}
@@ -145,7 +149,7 @@
 
 <header class="hub-header">
   <a class="hub-brand" href="/" aria-label="Learn Me home"><img src="/static/index/learn-me-logo.png" alt="Learn Me" /></a>
-  <nav class="hub-public-nav" aria-label="Main navigation"><a href="/">Home</a><a href="/formations/">Formations</a><a href="/store/">Store</a><a href="/articles/">Articles</a></nav>
+  <nav class="hub-public-nav" aria-label="Main navigation"><a href="/">Home</a><a href="/courses/">Courses</a><a href="/store/">Store</a><a href="/articles/">Articles</a></nav>
   <div class="hub-user">
     <select data-language-picker aria-label="Language" data-no-translate><option value="en">EN</option><option value="fr">FR</option><option value="ar">العربية</option></select>
     <div class="hub-user-info">
@@ -173,14 +177,14 @@
   <div class="hub-section-title">Dashboards</div>
   <div class="hub-grid">
 
-    <a href="/formations/?workspace=1" class="hub-card card-formations">
+    <a href="/courses/?workspace=1" class="hub-card card-formations">
       <div class="hub-card-top">
         <div class="hub-card-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         </div>
-        <span class="hub-card-badge">Formations</span>
+        <span class="hub-card-badge">Courses</span>
       </div>
-      <h2>Formation Dashboard</h2>
+      <h2>Courses Dashboard</h2>
       <p>Manage the course catalogue, enrolment applications, student payments, season scheduling and attendance. Attendance now includes class payment collection with automatic totals.</p>
       <span class="hub-card-url">
         Open dashboard
@@ -188,10 +192,19 @@
       </span>
     </a>
 
-    <a href="/store/?workspace=1" class="hub-card card-formations">
-      <h2>Store</h2>
+    <a href="/store/?workspace=1" class="hub-card card-store">
+      <div class="hub-card-top">
+        <div class="hub-card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+        </div>
+        <span class="hub-card-badge">Store</span>
+      </div>
+      <h2>Store Dashboard</h2>
       <p>Manage sales, deliveries, customers, product pricing and quotations.</p>
-      <span class="hub-card-url">Open workspace →</span>
+      <span class="hub-card-url">
+        Open dashboard
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </span>
     </a>
     <a href="/management/" class="hub-card card-management">
       <div class="hub-card-top">
@@ -272,13 +285,13 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
       </div>
       <div>
-        <h3>Formations Database</h3>
-        <p>Direct access to formations, enrolments, payments, seasons and attendance records.</p>
+        <h3>Courses Database</h3>
+        <p>Direct access to courses, enrolments, payments, seasons and attendance records.</p>
       </div>
       <svg class="hub-super-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
     </a>
 
-    <a href="/formations/api/" class="hub-super-card">
+    <a href="/courses/api/" class="hub-super-card">
       <div class="hub-super-icon" style="background:#fff4e4;color:#b87b26;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
       </div>

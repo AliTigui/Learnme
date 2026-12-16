@@ -223,7 +223,7 @@ function StockWorkspace() {
         <div className="sidebar-section-label">OTHER WORKSPACES</div>
         <nav className="workspace-nav" aria-label="Other workspaces">
           <a className="sidebar-link" href="/store/?workspace=1">Store</a>
-          <a className="sidebar-link" href="/formations/?workspace=1">Formations</a>
+          <a className="sidebar-link" href="/courses/?workspace=1">Courses</a>
           <a className="sidebar-link" href="/management/"><span className="nav-icon">✓</span> Management</a>
         </nav>
         <div className="sidebar-section-heading">
@@ -558,7 +558,7 @@ export default function App() {
     <div id="main-content">{access === "staff" ? <StockWorkspace /> : <section className="lm-page-intro" data-no-translate>
       <h1>{lang === "ar" ? "المخزون" : "Stock"}</h1>
       <p>{translate(access === "loading" ? "Loading your workspace…" : "This workspace is available to staff members.", lang)}</p>
-      {access === "denied" && <a className="button button-primary" href="/formations/?signin=1">{translate("Sign in", lang)}</a>}
+      {access === "denied" && <a className="button button-primary" href="/courses/?signin=1">{translate("Sign in", lang)}</a>}
     </section>}</div>
     <SiteFooter lang={lang} />
   </div>;

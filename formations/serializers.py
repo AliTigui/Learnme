@@ -174,7 +174,7 @@ class FormationSerializer(serializers.ModelSerializer):
             "id", "title", "title_ar", "slug", "short_description", "short_description_ar",
             "description", "description_ar", "image", "video_url",
             "categories", "category_ids", "tags", "tag_ids", "programs", "required_products", "required_product_ids",
-            "level", "duration_hours", "duration_weeks", "price", "entrance_fee", "is_published", "created_at", "updated_at",
+            "level", "delivery_mode", "duration_hours", "duration_weeks", "price", "entrance_fee", "is_published", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at", "programs", "required_products"]
 

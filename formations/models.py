@@ -93,6 +93,11 @@ class Formation(models.Model):
         ADVANCED = "ADVANCED", "Advanced"
         ALL_LEVELS = "ALL_LEVELS", "All levels"
 
+    class DeliveryMode(models.TextChoices):
+        ONSITE = "ONSITE", "On-site"
+        ONLINE = "ONLINE", "Online"
+        HYBRID = "HYBRID", "Hybrid"
+
     title = models.CharField(max_length=200)
     title_ar = models.CharField(max_length=200, blank=True, verbose_name="Arabic title")
     slug = models.SlugField(max_length=220, unique=True)
@@ -115,9 +120,10 @@ class Formation(models.Model):
         "stock.Product",
         related_name="formations_required",
         blank=True,
-        help_text="Components/products needed for this formation's practical work (shown to students and used when preparing for a season/class).",
+        help_text="Components/products needed for this course's practical work (shown to students and used when preparing for a season/class).",
     )
     level = models.CharField(max_length=20, choices=Level.choices, default=Level.BEGINNER)
+    delivery_mode = models.CharField(max_length=10, choices=DeliveryMode.choices, default=DeliveryMode.ONSITE)
     duration_hours = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
     duration_weeks = models.PositiveSmallIntegerField(
         blank=True,
@@ -143,6 +149,8 @@ class Formation(models.Model):
 
     class Meta:
         ordering = ["title"]
+        verbose_name = "Course"
+        verbose_name_plural = "Courses"
         indexes = [
             models.Index(fields=["is_published", "level"], name="formation_pub_level_idx"),
         ]
@@ -150,14 +158,14 @@ class Formation(models.Model):
     def clean(self):
         super().clean()
         if self.entrance_fee is not None and self.price is not None and self.entrance_fee > self.price:
-            raise ValidationError({"entrance_fee": "Entrance fee cannot be higher than the formation price."})
+            raise ValidationError({"entrance_fee": "Entrance fee cannot be higher than the course price."})
 
     def __str__(self):
         return self.title
 
 
 class FormationComponent(models.Model):
-    """A store product that students need for a formation (kit / material list)."""
+    """A store product that students need for a course (kit / material list)."""
 
     formation = models.ForeignKey(Formation, on_delete=models.CASCADE, related_name="components")
     product = models.ForeignKey(

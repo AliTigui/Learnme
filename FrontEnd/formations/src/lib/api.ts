@@ -1,6 +1,6 @@
 import type { ApiPage } from "../types/formations";
 
-const API_ROOT = (import.meta.env.VITE_FORMATIONS_API_ROOT || "/formations/api").replace(/\/$/, "");
+const API_ROOT = (import.meta.env.VITE_FORMATIONS_API_ROOT || "/courses/api").replace(/\/$/, "");
 const TOKEN_URL = import.meta.env.VITE_TOKEN_URL || "/api/token/";
 const REFRESH_URL = import.meta.env.VITE_REFRESH_TOKEN_URL || "/api/token/refresh/";
 

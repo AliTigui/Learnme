@@ -101,35 +101,35 @@ body :is(.sidebar-label, .sidebar-section-label, .sidebar-group-label, .sidebar-
 body :is(.summary-card-primary, .metric-card-accent) :is(small, span, strong) { color: var(--ink); }
 body :is(.summary-card-primary, .metric-card-accent)::after { display: none; }
 body :is(.blog-card, .formation-card, .program-card, .product-card) { border-radius: 8px; }
-.formations-product { overflow: clip; }
-.formations-product .section-wrap { width: min(1200px, calc(100% - 48px)); }
-.formations-product .catalogue-section { padding: 12px 0 48px; }
-.formations-product .formation-program-note { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 30px; background: var(--pale); border: 1px solid var(--line); border-radius: 8px; }
+.courses-product { overflow: clip; }
+.courses-product .section-wrap { width: min(1200px, calc(100% - 48px)); }
+.courses-product .catalogue-section { padding: 12px 0 48px; }
+.courses-product .formation-program-note { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 30px; background: var(--pale); border: 1px solid var(--line); border-radius: 8px; }
 .formation-program-note h2 { margin: 0 0 8px; font-size: 23px; }
 .formation-program-note p { color: var(--muted); margin: 0; font-size: 14px; line-height: 1.7; }
-.formations-product .why-section { padding-block: 56px; }
-.formations-product .why-card { border-radius: 8px; background: white; }
-.formations-product .why-card > svg, .formations-product .why-card-top small { display: none; }
-.formations-product .card-image { cursor: default; background: var(--canvas); }
+.courses-product .why-section { padding-block: 56px; }
+.courses-product .why-card { border-radius: 8px; background: white; }
+.courses-product .why-card > svg, .courses-product .why-card-top small { display: none; }
+.courses-product .card-image { cursor: default; background: var(--canvas); }
 .formation-image-link { border: 0; padding: 0; width: 100%; height: 100%; background: none; }
 .formation-image-link img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .formation-title-link { border: 0; padding: 0; background: none; color: inherit; text-align: start; font: inherit; }
 .formation-title-link:hover { color: var(--navy); text-decoration: underline; }
-.formations-product .card-image.no-photo { height: auto; min-height: 54px; background: white; padding: 20px 22px 0; overflow: visible; }
-.formations-product .no-photo .image-category { position: static; display: inline-block; padding: 0; background: none; font-size: 11px; color: var(--muted); }
-.formations-product .no-photo .save-btn { top: 12px; }
-.formations-product .card-content h3 { font-size: 19px; line-height: 1.5; }
-.formations-product .card-content > p { font-size: 13px; }
-.formations-product .program-text-card .program-body { padding-top: 24px; }
-.formations-product .detail-no-photo { height: auto; padding: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--pale); }
-.formations-product .detail-no-photo .detail-price { position: static; background: transparent; box-shadow: none; padding: 0; }
-.formations-product .detail-no-photo .video-play { position: static; margin-top: 20px; }
-.formations-product .staff-sidebar { position: sticky; top: 76px; height: calc(100vh - 76px); flex: 0 0 246px; align-self: flex-start; }
-.formations-product .staff-main { margin: 0; min-width: 0; flex: 1; width: calc(100% - 246px); }
-.formations-product .staff-topbar { top: 76px; }
-.formations-product .staff-brand { font-size: 13px; color: var(--navy); }
-.formations-product .staff-workspace b { font-size: 15px; }
-.formations-product .staff-workspace small, .formations-product .staff-sidebar nav button { font-size: 12px; }
+.courses-product .card-image.no-photo { height: auto; min-height: 54px; background: white; padding: 20px 22px 0; overflow: visible; }
+.courses-product .no-photo .image-category { position: static; display: inline-block; padding: 0; background: none; font-size: 11px; color: var(--muted); }
+.courses-product .no-photo .save-btn { top: 12px; }
+.courses-product .card-content h3 { font-size: 19px; line-height: 1.5; }
+.courses-product .card-content > p { font-size: 13px; }
+.courses-product .program-text-card .program-body { padding-top: 24px; }
+.courses-product .detail-no-photo { height: auto; padding: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--pale); }
+.courses-product .detail-no-photo .detail-price { position: static; background: transparent; box-shadow: none; padding: 0; }
+.courses-product .detail-no-photo .video-play { position: static; margin-top: 20px; }
+.courses-product .staff-sidebar { position: sticky; top: 76px; height: calc(100vh - 76px); flex: 0 0 246px; align-self: flex-start; }
+.courses-product .staff-main { margin: 0; min-width: 0; flex: 1; width: calc(100% - 246px); }
+.courses-product .staff-topbar { top: 76px; }
+.courses-product .staff-brand { font-size: 13px; color: var(--navy); }
+.courses-product .staff-workspace b { font-size: 15px; }
+.courses-product .staff-workspace small, .courses-product .staff-sidebar nav button { font-size: 12px; }
 .store-app-shell #main-content { flex: 1; }
 .store-app-shell .public-store-main { width: min(1200px, calc(100% - 48px)); padding-top: 0; margin-inline: auto; }
 .store-app-shell .shop-intro { width: 100%; padding: 48px 0 32px; margin: 0; border: 0; background: white; }
@@ -159,8 +159,8 @@ body :is(.blog-card, .formation-card, .program-card, .product-card) { border-rad
 .store-app-shell .sidebar-group > button:hover, .store-app-shell .sidebar-group > button.staff-nav-active { color: var(--navy); background: var(--pale); }
 .store-app-shell .sidebar-footer a { color: var(--navy); font-size: 12px; }
 .store-app-shell .floating-help { display: none; }
-.formations-product .section-heading h2 { font-size: 30px; font-weight: 600; letter-spacing: -.5px; }
-.formations-product .section-heading h2 span { color: var(--navy); }
+.courses-product .section-heading h2 { font-size: 30px; font-weight: 600; letter-spacing: -.5px; }
+.courses-product .section-heading h2 span { color: var(--navy); }
 .lm-workspace-shell .startup-screen { min-height: 55vh; }
 .lm-workspace-shell :is(.stat-icon, .summary-icon, .storage-card-icon) { background: var(--pale); color: var(--navy); border-radius: 5px; }
 html[dir=rtl] .lm-page-intro h1 { letter-spacing: 0; }
@@ -177,7 +177,7 @@ html[dir=rtl] .lm-page-intro h1 { letter-spacing: 0; }
 .lm-table-scroll :is(td, th) { text-align: start; padding: 12px; border-bottom: 1px solid var(--line); }
 .lm-table-scroll th { color: var(--muted); font-weight: 600; }
 .lm-record-form [role=alert] { color: #a13d3d; }
-html[dir=rtl] .formations-product .staff-main { margin: 0; }
+html[dir=rtl] .courses-product .staff-main { margin: 0; }
 @media (max-width: 900px) {
   .lm-header-inner { gap: 20px; }
   .lm-site-nav { gap: 18px; margin-inline-start: 0; }
@@ -204,11 +204,11 @@ html[dir=rtl] .formations-product .staff-main { margin: 0; }
   .lm-subnav { gap: 16px; padding-block: 10px; }
   .lm-subnav button, .lm-subnav a { font-size: 12px; }
   .lm-workspace-shell .sidebar { min-height: auto; }
-  .formations-product .section-wrap, .store-app-shell .public-store-main { width: calc(100% - 32px); }
-  .formations-product .formation-program-note { flex-direction: column; align-items: flex-start; padding: 24px; }
-  .formations-product .staff-sidebar { position: fixed; top: 68px; height: calc(100vh - 68px); }
-  .formations-product .staff-main { width: 100%; }
-  .formations-product .staff-topbar { top: 68px; }
+  .courses-product .section-wrap, .store-app-shell .public-store-main { width: calc(100% - 32px); }
+  .courses-product .formation-program-note { flex-direction: column; align-items: flex-start; padding: 24px; }
+  .courses-product .staff-sidebar { position: fixed; top: 68px; height: calc(100vh - 68px); }
+  .courses-product .staff-main { width: 100%; }
+  .courses-product .staff-topbar { top: 68px; }
   .store-app-shell .shop-intro { padding-top: 32px; }
   .store-app-shell .shop-intro { min-height: auto; }
   .store-app-shell .shop-layout { margin-bottom: 40px; }
@@ -255,7 +255,7 @@ html[data-theme="dark"] {
 html[data-theme="dark"] body { background: var(--surface); color: var(--ink); }
 html[data-theme="dark"] .lm-page { background: var(--surface); }
 html[data-theme="dark"] ::selection { background: #1e3b45; color: var(--ink-deep); }
-html[data-theme="dark"] body :is(.store-app-shell, .stock-app-shell, .app-shell, .blog-page, .store-app-shell #main-content, .formations-product, .lm-workspace-shell) { background: var(--surface); color: var(--ink); }
+html[data-theme="dark"] body :is(.store-app-shell, .stock-app-shell, .app-shell, .blog-page, .store-app-shell #main-content, .courses-product, .lm-workspace-shell) { background: var(--surface); color: var(--ink); }
 
 /* Shared chrome */
 html[data-theme="dark"] .lm-site-header,
@@ -369,11 +369,11 @@ html[data-theme="dark"] body .toast { background: #16262e; color: var(--ink); bo
 /* The skip link flips to a light accent with white text, so give it a solid teal. */
 html[data-theme="dark"] .lm-skip { background: #25839a; color: #fff; }
 
-/* Formations catalogue: prices and counts used hard-coded navy text. */
+/* Courses catalogue: prices and counts used hard-coded navy text. */
 html[data-theme="dark"] body :is(.results-meta b, .card-footer strong, .program-price strong, .detail-price strong, .count-pill) { color: var(--navy); }
 html[data-theme="dark"] body :is(.card-footer, .program-price) { border-color: var(--line); }
 html[data-theme="dark"] body .detail-price { background: var(--paper); box-shadow: var(--shadow-strong); }
-html[data-theme="dark"] .formations-product .card-image.no-photo { background: var(--paper); }
+html[data-theme="dark"] .courses-product .card-image.no-photo { background: var(--paper); }
 html[data-theme="dark"] body :is(.belongs-program b, .aside-help b) { color: var(--navy); }
 html[data-theme="dark"] body .aside-help b { color: var(--orange); }
 
@@ -581,13 +581,13 @@ html[data-theme="dark"] body .pos-change-note { background: #153028; border-colo
 html[data-theme="dark"] body .public-wishlist-card .muted-copy,
 html[data-theme="dark"] body .pos-summary .form-hint { color: var(--muted); }
 
-/* Selected category/tag filter chips on the formations catalogue. */
+/* Selected category/tag filter chips on the courses catalogue. */
 html[data-theme="dark"] body .selected-filter-label { color: var(--muted); }
 html[data-theme="dark"] body .selected-filter-chip { background: #162a32; border-color: #2b5b64; color: var(--navy); }
 html[data-theme="dark"] body .selected-filter-chip button { background: #1e3b45; color: var(--navy); }
 html[data-theme="dark"] body .selected-filter-chip button:hover { background: #2b7d86; color: #fff; }
 
-/* Formations staff workspace dark mode. */
+/* Courses staff workspace dark mode. */
 html[data-theme="dark"] body .staff-layout { background: var(--surface); color: var(--ink); }
 html[data-theme="dark"] body :is(.staff-brand, .staff-workspace, .sidebar-help, .staff-profile, .compact-row, .attendance-row-rich, .payment-range, .insight-row button) { border-color: var(--line); }
 html[data-theme="dark"] body .staff-brand b,

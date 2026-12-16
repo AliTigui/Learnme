@@ -120,7 +120,7 @@ class SeasonAdmin(admin.ModelAdmin):
     inlines = (EnrollmentInline,)
     date_hierarchy = "starts_on"
 
-    @admin.display(description="Formation / Program")
+    @admin.display(description="Course / Program")
     def target(self, obj):
         return obj.target_title
 

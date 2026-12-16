@@ -20,7 +20,7 @@ def hub_view(request):
     if not request.user.is_authenticated:
         return redirect(f"/admin/django/login/?next=/admin/")
     if not (request.user.is_staff or request.user.is_superuser):
-        return redirect("/formations/")
+        return redirect("/courses/")
 
     context = {
         "user": request.user,
@@ -59,8 +59,8 @@ urlpatterns = [
     path("admin/django/", admin.site.urls),
     path("store/", include("store.urls")),
     path("stock/", include("stock.urls")),
+    path("courses/", include("formations.urls")),
     path("formations/", include("formations.urls")),
-    path("courses/", include("courses.urls")),
     path("articles/", include("articles.urls")),
     path("management/", include("management.urls")),
     path("api/token/", TokenObtainPairView.as_view(), name="token-obtain"),

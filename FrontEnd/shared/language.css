@@ -135,7 +135,7 @@ html[dir="rtl"] .sidebar-group > button.staff-nav-active {
   box-shadow: inset -2px 0 #e8a951;
 }
 
-/* Formations header navigation spacing is physical; mirror it. */
+/* Courses header navigation spacing is physical; mirror it. */
 html[dir="rtl"] .site-header .main-nav {
   margin-left: 0;
   margin-right: 60px;

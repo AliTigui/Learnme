@@ -33,7 +33,7 @@ function App() {
           <p className="home-eyebrow">{tr('Education & electronics · Algeria', 'التعليم والإلكترونيات · الجزائر')}</p>
           <h1>{tr('Learn it.', 'تعلّم.')}<br />{tr('Build it.', 'اصنع.')}<br /><span>{tr('Make it yours.', 'طوّر فكرتك.')}</span></h1>
           <p>{tr('Practical formations, electronic components, and useful guides. Everything you need to move from an idea to a working project.', 'دورات عملية، مكونات إلكترونية، وأدلة مفيدة. كل ما تحتاجه للانتقال من فكرة إلى مشروع يعمل.')}</p>
-          <div className="home-actions"><a className="btn btn-primary" href="/formations/">{tr('Explore formations', 'استكشف الدورات')}</a><a className="text-link" href="/store/">{tr('Shop electronics', 'تسوق الإلكترونيات')} →</a></div>
+          <div className="home-actions"><a className="btn btn-primary" href="/courses/">{tr('Explore courses', 'استكشف الدورات')}</a><a className="text-link" href="/store/">{tr('Shop electronics', 'تسوق الإلكترونيات')} →</a></div>
         </div>
         <figure className="home-photo"><img src={heroImage} alt={tr('Planning a project with technical drawings and workshop tools', 'تخطيط مشروع باستخدام الرسومات التقنية وأدوات الورشة')} width="1200" height="800" fetchPriority="high" /><figcaption>{tr('A practical approach to learning and making.', 'أسلوب عملي للتعلّم والصناعة.')}</figcaption></figure>
       </section>
@@ -47,7 +47,7 @@ function App() {
         <div><p className="home-eyebrow">{tr('About Learn Me', 'عن Learn Me')}</p><h2>{tr('Understand the idea.', 'افهم الفكرة.')}<br />{tr('Put it to work.', 'طبّقها عملياً.')}</h2></div>
         <div><p>{tr('We bring learning and electronics together. Our formations connect the fundamentals with practical work, and our store helps you find the components to keep building.', 'نجمع بين التعلّم والإلكترونيات. تربط دوراتنا الأساسيات بالعمل التطبيقي، ويساعدك متجرنا في العثور على المكونات لمواصلة البناء.')}</p>
           <p>{tr('Start at your level. Ask questions, test your ideas, and develop your skills through practice.', 'ابدأ من مستواك. اطرح الأسئلة واختبر أفكارك وطوّر مهاراتك بالممارسة.')}</p>
-          <a className="text-link" href="/formations/">{tr('Find your next formation', 'اختر دورتك القادمة')} →</a>
+          <a className="text-link" href="/courses/">{tr('Find your next course', 'اختر دورتك القادمة')} →</a>
         </div>
       </div></section>
       <section className="home-faq home-wrap">

@@ -12,12 +12,12 @@ initTheme()
 type Section = 'home' | 'formations' | 'courses' | 'store' | 'articles' | 'stock' | 'management'
 const navigation: [Section, string, string, string][] = [
   ['home', '/', 'Home', 'الرئيسية'],
-  ['formations', '/formations/', 'Formations', 'الدورات'],
+  ['formations', '/courses/', 'Courses', 'الدورات'],
   ['store', '/store/', 'Store', 'المتجر'],
   ['articles', '/articles/', 'Articles', 'المقالات'],
 ]
 const workspaces = [
-  ['/admin/', 'Overview', 'نظرة عامة'], ['/formations/?workspace=1', 'Formations', 'الدورات'],
+  ['/admin/', 'Overview', 'نظرة عامة'], ['/courses/?workspace=1', 'Courses', 'الدورات'],
   ['/store/?workspace=1', 'Store', 'المتجر'], ['/stock/', 'Stock', 'المخزون'],
   ['/articles/?view=manage', 'Articles', 'المقالات'], ['/management/', 'Team', 'الفريق'],
 ]
@@ -80,13 +80,13 @@ export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff 
               {account.name && <div className="lm-account-name">{account.name}</div>}
               {account.is_staff || staff
                 ? workspaces.map(([href, en, ar]) => <a key={href} href={href}>{tr(en, ar)}</a>)
-                : <><a href="/formations/?account=1">{tr('My learning', 'تعلمي')}</a><a href="/store/?account=1">{tr('My purchases', 'مشترياتي')}</a></>}
+                : <><a href="/courses/?account=1">{tr('My learning', 'تعلمي')}</a><a href="/store/?account=1">{tr('My purchases', 'مشترياتي')}</a></>}
               <button type="button" onClick={() => void signOut().catch(err => setError(err.message))}>{tr('Sign out', 'تسجيل الخروج')}</button>
               {error && <p role="alert">{error}</p>}
             </div>}
           </div> : onLogin
             ? <button type="button" className="lm-sign-in" onClick={onLogin}>{tr('Sign in', 'تسجيل الدخول')}</button>
-            : <a className="lm-sign-in" href="/formations/?signin=1">{tr('Sign in', 'تسجيل الدخول')}</a>}
+            : <a className="lm-sign-in" href="/courses/?signin=1">{tr('Sign in', 'تسجيل الدخول')}</a>}
           <button type="button" className="lm-menu-toggle" onClick={() => { setMenu(!menu); setAccountMenu(false) }} aria-expanded={menu} aria-controls="lm-site-navigation" aria-label={tr('Toggle navigation', 'فتح القائمة')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">{menu ? <path d="m6 6 12 12M6 18 18 6" /> : <path d="M4 6h16M4 12h16M4 18h16" />}</svg>
           </button>

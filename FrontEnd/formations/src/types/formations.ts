@@ -43,6 +43,7 @@ export interface Formation {
   tags: Tag[];
   programs: ProgramSummary[];
   level: "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ALL_LEVELS";
+  delivery_mode: "ONSITE" | "ONLINE" | "HYBRID";
   duration_hours: number;
   duration_weeks: number | null;
   price: string;
