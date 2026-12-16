@@ -179,7 +179,6 @@ function Library({ categories, tags }: { categories: Taxonomy[]; tags: Taxonomy[
           <p>{filtered ? tr('Try another search or explore a different topic.', 'جرّب بحثاً آخر أو استكشف موضوعاً مختلفاً.') : tr('New guides and stories will appear here as they are published.', 'ستظهر الأدلة والمقالات الجديدة هنا عند نشرها.')}</p>
           {filtered && <button className="btn btn-outline btn-small" onClick={reset}>{tr('Show all articles', 'عرض كل المقالات')}</button>}</div>}
     </section>
-    <section className="lm-wrap"><div className="blog-callout"><BookOpen size={36} /><div><h2>{tr('From reading to doing.', 'من القراءة إلى التطبيق.')}</h2><p>{tr('Put your new ideas into practice with a Learn Me course.', 'طبّق أفكارك الجديدة في دورات Learn Me.')}</p></div><a className="btn btn-primary" href="/courses/">{tr('Explore courses', 'استكشف الدورات')} <ArrowRight size={17} /></a></div></section>
   </main>
 }
 
