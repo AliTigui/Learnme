@@ -127,6 +127,14 @@ export const api = {
     }
     return items;
   },
+  postAbsolute<T>(path: string, body: unknown): Promise<T> {
+    const isForm = body instanceof FormData;
+    return request<T>(path, {
+      method: "POST",
+      body: isForm ? body : JSON.stringify(body),
+      headers: isForm ? undefined : { "Content-Type": "application/json" },
+    });
+  },
   post<T>(path: string, body: unknown): Promise<T> {
     const isForm = body instanceof FormData;
     return request<T>(`${API_ROOT}${path}`, {

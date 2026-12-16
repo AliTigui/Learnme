@@ -510,11 +510,11 @@ function App() {
     const payload = Object.fromEntries(form.entries())
     try {
       setLoading(true)
-      await api(paths.store('/register/'), { method: 'POST', body: JSON.stringify(payload) })
+      await api('/api/register/', { method: 'POST', body: JSON.stringify(payload) })
       await login(String(payload.username), String(payload.password))
       await detectRole()
       setAuthOpen(false)
-      setNotice('Your account has been created. You can now continue shopping.')
+      setNotice('Your account has been created. You can now learn and shop.')
     } catch (registerError) {
       setError(getError(registerError))
     } finally {
@@ -988,9 +988,9 @@ function App() {
     return (
       <article className={`product-card ${!product.image ? 'product-text-card' : ''} ${mode === 'pos' ? 'product-card-pos' : ''}`}>
         <div className="product-card-visual">
-          <button type="button" className="product-visual-button" onClick={() => openProduct(product)} aria-label={`View ${localized(product, 'name', lang)}`}>
+          <a className="product-visual-button" href={`/store/product/${product.id}/`} onClick={(event) => { event.preventDefault(); openProduct(product) }} aria-label={`View ${localized(product, 'name', lang)}`}>
             <ProductVisual product={product} />
-          </button>
+          </a>
           {product.quantity <= 0 && <span className="stock-ribbon">Out of stock</span>}
           {mode === 'shop' && (
             <div className="product-card-floating">
@@ -1010,7 +1010,7 @@ function App() {
         </div>
         <div className="product-card-body">
           <div className="product-reference">{product.reference}</div>
-          <h3><button type="button" className="product-title-button" onClick={() => openProduct(product)}>{localized(product, 'name', lang)}</button></h3>
+          <h3><a className="product-title-button" href={`/store/product/${product.id}/`} onClick={(event) => { event.preventDefault(); openProduct(product) }}>{localized(product, 'name', lang)}</a></h3>
           <div className="product-meta">
             <span>{categoryLabel || localized(product, 'subblock_name', lang) || localized(product, 'block_name', lang) || 'Electronics'}</span>
             <span className={product.quantity > 0 ? 'stock-available' : 'stock-empty'}>{product.quantity > 0 ? 'In stock' : 'Unavailable'}</span>
@@ -1306,7 +1306,7 @@ function App() {
                             <div className="wishlist-item-product">
                               <span className="wishlist-item-thumb"><ProductVisual product={item.product} /></span>
                               <div className="wishlist-item-copy">
-                                <strong>{localized(item.product, 'name', lang)}</strong>
+                                <a className="wishlist-product-link" href={`/store/product/${item.product.id}/`} onClick={(event) => { event.preventDefault(); openProduct(item.product) }}>{localized(item.product, 'name', lang)}</a>
                                 <small>{item.product.reference} · {money(item.product.price)} each</small>
                                 {role === 'staff' && <LocationChip product={item.product} lang={lang} />}
                               </div>
@@ -1362,9 +1362,56 @@ function App() {
   }
 
   function AuthDialog() {
-    return <Modal title={authMode === 'login' ? 'Welcome back' : 'Create your account'} subtitle={authMode === 'login' ? 'Sign in to manage your orders and saved products.' : 'Create a customer account to build a cart and keep your wishlist.'} onClose={() => setAuthOpen(false)}>
-      {authMode === 'login' ? <form className="stack-form" onSubmit={(event) => void handleLogin(event)}><label className="field-label">Username<input name="username" autoComplete="username" required /></label><label className="field-label">Password<input name="password" type="password" autoComplete="current-password" required /></label><button className="button button-primary full-button" type="submit" disabled={loading}>Sign in <span>→</span></button><p className="switch-auth">New to Learn Me? <button type="button" onClick={() => setAuthMode('register')}>Create an account</button></p></form> : <form className="stack-form" onSubmit={(event) => void handleRegister(event)}><div className="form-two-col"><label className="field-label">First name<input name="first_name" required /></label><label className="field-label">Last name<input name="last_name" required /></label></div><label className="field-label">Username<input name="username" autoComplete="username" required /></label><label className="field-label">Email<input name="email" type="email" required /></label><label className="field-label">Phone number<input name="phone" type="tel" required /></label><label className="field-label">Account type<select name="customer_type"><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option></select></label><label className="field-label">Company name (for business accounts)<input name="company_name" /></label><label className="field-label">Password<input name="password" type="password" minLength={8} autoComplete="new-password" required /></label><button className="button button-primary full-button" type="submit" disabled={loading}>Create account <span>→</span></button><p className="switch-auth">Already have an account? <button type="button" onClick={() => setAuthMode('login')}>Sign in</button></p></form>}
+    return <Modal title={authMode === 'login' ? 'Welcome back' : 'Create your account'} subtitle={authMode === 'login' ? 'Sign in to manage your learning, orders and saved products.' : 'Create one account as a client, student, or both.'} onClose={() => setAuthOpen(false)}>
+      {authMode === 'login' ? <form className="stack-form" onSubmit={(event) => void handleLogin(event)}><label className="field-label">Username<input name="username" autoComplete="username" required /></label><label className="field-label">Password<input name="password" type="password" autoComplete="current-password" required /></label><button className="button button-primary full-button" type="submit" disabled={loading}>Sign in <span>→</span></button><p className="switch-auth">New to Learn Me? <button type="button" onClick={() => setAuthMode('register')}>Create an account</button></p></form> : <form className="stack-form" onSubmit={(event) => void handleRegister(event)}><div className="form-two-col"><label className="field-label">First name<input name="first_name" required /></label><label className="field-label">Last name<input name="last_name" required /></label></div><label className="field-label">Username<input name="username" autoComplete="username" required /></label><label className="field-label">Email<input name="email" type="email" required /></label><label className="field-label">Phone number<input name="phone" type="tel" required /></label><label className="field-label">Account role<select name="account_type"><option value="BOTH">Client + student</option><option value="CLIENT">Client only</option><option value="STUDENT">Student only</option></select></label><label className="field-label">Customer type<select name="customer_type"><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option></select></label><label className="field-label">Company name (for business accounts)<input name="company_name" /></label><label className="field-label">Password<input name="password" type="password" minLength={8} autoComplete="new-password" required /></label><button className="button button-primary full-button" type="submit" disabled={loading}>Create account <span>→</span></button><p className="switch-auth">Already have an account? <button type="button" onClick={() => setAuthMode('login')}>Sign in</button></p></form>}
     </Modal>
+  }
+
+  function PublicProductPage(product: Product) {
+    return (
+      <div className="store-app-shell" data-lang={lang} id="top">
+        <SiteHeader current="store" lang={lang} onLanguage={setLanguage} staff={role === 'staff'} onLogin={() => { setAuthMode('login'); setAuthOpen(true) }} actions={role === 'customer' && <a className="lm-header-action" href="/store/?account=cart">{translate('Cart', lang)} ({cart?.item_count ?? 0})</a>} />
+        <main className="public-store-main product-detail-page" id="main-content">
+          <nav className="product-detail-breadcrumb" aria-label="Breadcrumb">
+            <a href="/store/">{translate('Store', lang)}</a>
+            <span>/</span>
+            <strong>{localized(product, 'name', lang)}</strong>
+          </nav>
+          <Alert text={error} onClose={() => setError('')} />
+          {notice && <Alert text={notice} onClose={() => setNotice('')} />}
+          <section className="product-detail-card">
+            <div className="product-detail-media"><ProductVisual product={product} /></div>
+            <div className="product-detail-copy">
+              <div className="product-focus-badges">
+                {localized(product, 'category_name', lang) && <span>{localized(product, 'category_name', lang)}</span>}
+                {localized(product, 'subcategory_name', lang) && <span>{localized(product, 'subcategory_name', lang)}</span>}
+                <span className={product.quantity > 0 ? 'stock-available' : 'stock-empty'}>{product.quantity > 0 ? `${product.quantity} in stock` : 'Out of stock'}</span>
+              </div>
+              <span className="page-kicker">{product.reference}</span>
+              <h1>{localized(product, 'name', lang)}</h1>
+              <strong className="product-detail-price">{money(product.price)}</strong>
+              <div className="product-detail-description">
+                <h2>About this product</h2>
+                <p>{localized(product, 'description', lang) || 'Contact the Learn Me team for more details about this product.'}</p>
+              </div>
+              <dl className="product-focus-facts">
+                <div><dt>Reference</dt><dd>{product.reference}</dd></div>
+                <div><dt>Storage</dt><dd>{[localized(product, 'block_name', lang), localized(product, 'subblock_name', lang)].filter(Boolean).join(' / ') || '—'}</dd></div>
+                <div><dt>Availability</dt><dd>{product.quantity > 0 ? `${product.quantity} in stock` : 'Out of stock'}</dd></div>
+                <div><dt>Price</dt><dd>{money(product.price)}</dd></div>
+              </dl>
+              <div className="product-focus-actions">
+                <button className="button button-primary" type="button" disabled={product.quantity < 1} onClick={() => void addToCart(product)}>Add to cart <span>＋</span></button>
+                {role !== 'staff' && <button className="button button-secondary" type="button" onClick={() => void toggleWishlist(product)}>{savedProductIds.has(product.id) ? 'Saved ♥' : 'Save to wishlist ♡'}</button>}
+                <button className="button button-secondary" type="button" onClick={() => copyProductLink(product)}>Copy share link 🔗</button>
+                <button className="button button-secondary" type="button" onClick={closeProduct}>← Back to store</button>
+              </div>
+            </div>
+          </section>
+        </main>
+        <SiteFooter lang={lang} />
+      </div>
+    )
   }
 
   function PublicWishlistPage() {
@@ -1427,7 +1474,7 @@ function App() {
                           <div className="wishlist-item-product">
                             <span className="wishlist-item-thumb"><ProductVisual product={item.product} /></span>
                             <div className="wishlist-item-copy">
-                              <strong>{localized(item.product, 'name', lang)}</strong>
+                              <a className="wishlist-product-link" href={`/store/product/${item.product.id}/`} onClick={(event) => { event.preventDefault(); openProduct(item.product) }}>{localized(item.product, 'name', lang)}</a>
                               <small>{item.product.reference} · {money(item.product.price)} each{localized(item.product, 'category_name', lang) ? ` · ${localized(item.product, 'category_name', lang)}` : ''}</small>
                               {role === 'staff' && <LocationChip product={item.product} lang={lang} />}
                             </div>
@@ -1450,6 +1497,8 @@ function App() {
     )
   }
 
+  if (productFocus && productIdFromPath()) return PublicProductPage(productFocus)
+
   if (wishlistToken) return PublicWishlistPage()
 
   return (
@@ -1470,29 +1519,6 @@ function App() {
       </div>
       <SiteFooter lang={lang} />
       {authOpen && AuthDialog()}
-      {productFocus && <Modal title={localized(productFocus, 'name', lang)} subtitle={`${productFocus.reference} · ${money(productFocus.price)}`} onClose={closeProduct} wide>
-        <div className="product-focus">
-          <div className="product-focus-media"><ProductVisual product={productFocus} /></div>
-          <div className="product-focus-body">
-            <div className="product-focus-badges">
-              {localized(productFocus, 'category_name', lang) && <span>{localized(productFocus, 'category_name', lang)}</span>}
-              {localized(productFocus, 'subcategory_name', lang) && <span>{localized(productFocus, 'subcategory_name', lang)}</span>}
-              <span className={productFocus.quantity > 0 ? 'stock-available' : 'stock-empty'}>{productFocus.quantity > 0 ? `${productFocus.quantity} in stock` : 'Out of stock'}</span>
-            </div>
-            <p>{localized(productFocus, 'description', lang) || 'Contact the Learn Me team for more details about this product.'}</p>
-            <dl className="product-focus-facts">
-              <div><dt>Reference</dt><dd>{productFocus.reference}</dd></div>
-              <div><dt>Storage</dt><dd>{[localized(productFocus, 'block_name', lang), localized(productFocus, 'subblock_name', lang)].filter(Boolean).join(' / ') || '—'}</dd></div>
-              <div><dt>Price</dt><dd>{money(productFocus.price)}</dd></div>
-            </dl>
-            <div className="product-focus-actions">
-              <button className="button button-primary" type="button" disabled={productFocus.quantity < 1} onClick={() => void addToCart(productFocus)}>Add to cart <span>＋</span></button>
-              {role !== 'staff' && <button className="button button-secondary" type="button" onClick={() => void toggleWishlist(productFocus)}>{savedProductIds.has(productFocus.id) ? 'Saved ♥' : 'Save to wishlist ♡'}</button>}
-              <button className="button button-secondary" type="button" onClick={() => copyProductLink(productFocus)}>Copy share link 🔗</button>
-            </div>
-          </div>
-        </div>
-      </Modal>}
       {productEditor && <Modal title="Update product pricing" subtitle={`${localized(productEditor, 'name', lang)} · ${productEditor.reference}`} onClose={() => setProductEditor(null)}><form className="stack-form" onSubmit={(event) => void saveProductPrice(event)}><label className="field-label">Purchase price (DA)<input type="number" min="0" step="0.01" name="purchase_price" defaultValue={productEditor.purchase_price ?? 0} required /></label><label className="field-label">Selling price (DA)<input type="number" min="0" step="0.01" name="price" defaultValue={productEditor.price} required /></label><label className="field-label">Reason for price change<input name="price_change_reason" placeholder="Supplier update, promotion, correction..." /></label><button className="button button-primary full-button" type="submit">Save price changes <span>✓</span></button></form></Modal>}
       {productHistory && <Modal title="Product history" subtitle={`${localized(productHistory.product, 'name', lang)} · ${productHistory.product.reference}`} onClose={() => setProductHistory(null)} wide><div className="history-metrics"><div><small>Units sold</small><strong>{productHistory.summary.units_sold}</strong></div><div><small>Revenue</small><strong>{money(productHistory.summary.revenue)}</strong></div><div><small>Stock on hand</small><strong>{productHistory.summary.stock_on_hand}</strong></div></div><h3 className="modal-section-title">Recent sales</h3>{productHistory.sales.length ? productHistory.sales.slice(0, 8).map((item) => <div className="history-row" key={`${item.sale_id}-${item.quantity}`}><span><strong>{item.reference}</strong><small>{item.customer_name} · {dateLabel(item.created_at)}</small></span><span>{item.quantity} units · {money(item.line_total)}</span></div>) : <p className="muted-copy">No sales recorded for this product.</p>}<h3 className="modal-section-title">Price history</h3>{productHistory.price_history.length ? productHistory.price_history.slice(0, 6).map((item) => <div className="history-row" key={`${item.changed_at}-${item.reason}`}><span><strong>{money(item.old_selling_price)} → {money(item.new_selling_price)}</strong><small>{item.reason || 'No reason supplied'} · {item.changed_by_name}</small></span><span>{dateLabel(item.changed_at)}</span></div>) : <p className="muted-copy">No price changes recorded.</p>}<h3 className="modal-section-title">Stock movements</h3>{productHistory.stock_movements.slice(0, 6).map((item) => <div className="history-row" key={item.id}><span><strong>{item.action_type} · {item.quantity} units</strong><small>{item.note || 'No note'} · {item.user}</small></span><span>{dateLabel(item.update_date)}</span></div>)}</Modal>}
       {customerHistory && <Modal title="Customer history" subtitle={normalName(customerHistory.customer)} onClose={() => setCustomerHistory(null)} wide><div className="history-metrics"><div><small>Total purchases</small><strong>{customerHistory.history.summary.sale_count}</strong></div><div><small>Value</small><strong>{money(customerHistory.history.summary.total_value)}</strong></div><div><small>Outstanding</small><strong>{money(customerHistory.history.summary.outstanding)}</strong></div><div><small>Returned</small><strong>{customerHistory.history.summary.returned_count}</strong></div></div><div className="customer-history-contact"><span>{customerHistory.customer.email}</span><span>{customerHistory.customer.phone}</span><span>@{customerHistory.customer.username}</span></div><h3 className="modal-section-title">Purchase history</h3>{customerHistory.history.sales.length ? customerHistory.history.sales.slice(0, 12).map((sale) => <div className="history-row" key={sale.id}><span><strong>{sale.reference} · {money(sale.total)}</strong><small>{dateLabel(sale.created_at)} · {sale.items.map((item) => `${item.quantity}× ${localized(item, 'product_name', lang)}`).join(', ')}</small></span><StatusPill value={sale.status} /></div>) : <p className="muted-copy">No sales for this customer yet.</p>}<h3 className="modal-section-title">Frequently purchased</h3>{customerHistory.history.top_products.map((product) => <div className="history-row" key={product.product_reference}><span><strong>{localized(product, 'product_name', lang)}</strong><small>{product.product_reference}</small></span><span>{product.units} units · {money(product.spend)}</span></div>)}</Modal>}

@@ -1,6 +1,6 @@
-export type SiteAccount = { authenticated: boolean; is_staff: boolean; is_superuser: boolean; name: string }
+export type SiteAccount = { authenticated: boolean; is_staff: boolean; is_superuser: boolean; is_customer: boolean; is_student: boolean; name: string }
 
-export const guestAccount: SiteAccount = { authenticated: false, is_staff: false, is_superuser: false, name: '' }
+export const guestAccount: SiteAccount = { authenticated: false, is_staff: false, is_superuser: false, is_customer: false, is_student: false, name: '' }
 
 export function csrfToken() {
   return document.cookie.split('; ').find(value => value.startsWith('csrftoken='))?.slice(10) || ''

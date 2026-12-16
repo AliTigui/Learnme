@@ -1,5 +1,6 @@
 /** French UI copy shared by all applications. User-authored content is not machine-translated. */
 export const fr: Record<string, string> = {
+  "Account role": "Rôle du compte", "Client + student": "Client + étudiant", "Client only": "Client uniquement", "Student only": "Étudiant uniquement",
   "Signed in as": "Connecté en tant que", "seats": "places", "sessions total": "sessions au total",
   "tasks": "tâches", "reminders": "rappels", "seasons": "sessions",
   "A title worth reading…": "Un titre qui donne envie de lire…",

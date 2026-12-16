@@ -588,7 +588,31 @@
 .product-focus-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .product-focus-actions .button { min-height: 38px; gap: 7px; padding: 0 13px; }
 
+/* Full product detail page */
+.product-detail-page { padding: 14px 5px 80px; }
+.product-detail-breadcrumb { display: flex; align-items: center; gap: 8px; max-width: 1060px; margin: 0 auto 14px; color: #6f8185; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.product-detail-breadcrumb a { color: #52747a; }
+.product-detail-breadcrumb strong { color: #294754; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.product-detail-card { max-width: 1060px; margin: 0 auto; padding: 28px; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 28px; border: 1px solid var(--line); background: #fff; }
+.product-detail-media { min-height: 320px; display: grid; place-items: center; background: #eff4f1; border: 1px solid #e4ebe7; }
+.product-detail-media .product-visual-image { width: 100%; max-height: 440px; object-fit: cover; }
+.product-detail-copy h1 { margin: 8px 0 4px; font-family: var(--display-font, Georgia, serif); font-size: 30px; line-height: 1.2; }
+.product-detail-price { display: block; margin-bottom: 18px; color: #0d7a7f; font-size: 20px; }
+.product-detail-description { margin: 18px 0; }
+.product-detail-description h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: .7px; text-transform: uppercase; }
+.product-detail-description p { color: #52666b; font-size: 13px; line-height: 1.8; white-space: pre-line; }
+.wishlist-product-link { color: #214657; font-weight: 700; }
+.wishlist-product-link:hover { color: #0d7a7f; text-decoration: underline; }
+html[data-theme="dark"] .product-detail-breadcrumb strong,
+html[data-theme="dark"] .product-detail-description p,
+html[data-theme="dark"] .wishlist-product-link { color: var(--ink); }
+html[data-theme="dark"] .product-detail-breadcrumb,
+html[data-theme="dark"] .product-detail-breadcrumb a { color: var(--muted); }
+html[data-theme="dark"] .product-detail-card { background: #16262e; border-color: #2c4049; }
+html[data-theme="dark"] .product-detail-media { background: #16262e; border-color: #2c4049; }
+
 @media (max-width: 900px) {
+  .product-detail-card { grid-template-columns: 1fr; padding: 18px; }
   .wishlist-workspace { grid-template-columns: 1fr; }
   .product-focus { grid-template-columns: 1fr; }
   .wishlist-item-row { grid-template-columns: 1fr auto; grid-template-areas: "product product" "qty total" "remove remove"; }

@@ -643,9 +643,11 @@ function App() {
   const handleRegister = async (payload: Record<string, string>) => {
     setBusy(true);
     try {
-      await api.post("/students/register/", payload);
-      setAuthMode("login");
-      notify("success", "Your student account is ready. Sign in to apply.");
+      await api.postAbsolute("/api/register/", { ...payload, phone: payload.phone_number, account_type: payload.account_type || "BOTH", customer_type: "INDIVIDUAL" });
+      await api.login(payload.username, payload.password);
+      await refreshRole(true);
+      setAuthMode(null);
+      notify("success", "Your account is ready. You can now learn and shop.");
     } catch (err) {
       notify("error", errorMessage(err));
     } finally {
@@ -1303,10 +1305,10 @@ function ModalFrame({ title, wide, onClose, children }: { title: string; wide?: 
 }
 
 function AuthModal({ mode, busy, onClose, onLogin, onRegister, onSwitch }: { mode: "login" | "register"; busy: boolean; onClose: () => void; onLogin: (username: string, password: string) => void; onRegister: (payload: Record<string, string>) => void; onSwitch: () => void }) {
-  const [form, setForm] = useState({ username: "", email: "", first_name: "", last_name: "", phone_number: "", password: "" });
+  const [form, setForm] = useState({ username: "", email: "", first_name: "", last_name: "", phone_number: "", password: "", account_type: "BOTH" });
   const update = (field: keyof typeof form, value: string) => setForm((current) => ({ ...current, [field]: value }));
   const submit = (event: FormEvent) => { event.preventDefault(); if (mode === "login") onLogin(form.username, form.password); else onRegister(form); };
-  return <ModalFrame title={mode === "login" ? "Welcome back" : "Start your learning journey"} onClose={onClose}><p className="modal-intro">{mode === "login" ? "Sign in with the username and password for your student or staff account." : "Create your student account. Our team reviews applications before a place is confirmed."}</p><form onSubmit={submit} className="modal-form">{mode === "register" && <><div className="form-two"><label>First name<input required value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label><label>Last name<input required value={form.last_name} onChange={(event) => update("last_name", event.target.value)} /></label></div><label>Email address<input type="email" required value={form.email} onChange={(event) => update("email", event.target.value)} /></label><label>Phone number<input required value={form.phone_number} onChange={(event) => update("phone_number", event.target.value)} placeholder="+213 ..." /></label></>}<label>Username<input required value={form.username} onChange={(event) => update("username", event.target.value)} autoComplete="username" /></label><label>Password<input type="password" required minLength={8} value={form.password} onChange={(event) => update("password", event.target.value)} /></label><button className="btn btn-primary full-btn" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create student account"} <ArrowRight size={16} /></button></form><div className="modal-switch">{mode === "login" ? "New to Learn Me?" : "Already have an account?"} <button onClick={onSwitch}>{mode === "login" ? "Create a student account" : "Log in"}</button></div></ModalFrame>;
+  return <ModalFrame title={mode === "login" ? "Welcome back" : "Start your learning journey"} onClose={onClose}><p className="modal-intro">{mode === "login" ? "Sign in with the username and password for your account." : "Create one account as a client, student, or both. Our team reviews course applications before a place is confirmed."}</p><form onSubmit={submit} className="modal-form">{mode === "register" && <><div className="form-two"><label>First name<input required value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label><label>Last name<input required value={form.last_name} onChange={(event) => update("last_name", event.target.value)} /></label></div><label>Email address<input type="email" required value={form.email} onChange={(event) => update("email", event.target.value)} /></label><label>Phone number<input required value={form.phone_number} onChange={(event) => update("phone_number", event.target.value)} placeholder="+213 ..." /></label><label>Account role<select value={form.account_type} onChange={(event) => update("account_type", event.target.value)}><option value="BOTH">Client + student</option><option value="CLIENT">Client only</option><option value="STUDENT">Student only</option></select></label></>}<label>Username<input required value={form.username} onChange={(event) => update("username", event.target.value)} autoComplete="username" /></label><label>Password<input type="password" required minLength={8} value={form.password} onChange={(event) => update("password", event.target.value)} /></label><button className="btn btn-primary full-btn" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"} <ArrowRight size={16} /></button></form><div className="modal-switch">{mode === "login" ? "New to Learn Me?" : "Already have an account?"} <button onClick={onSwitch}>{mode === "login" ? "Create an account" : "Log in"}</button></div></ModalFrame>;
 }
 
 function ApplyModal({ formation, seasons, busy, needsAccount, onClose, onApply, onLogin }: { formation: Formation; seasons: Season[]; busy: boolean; needsAccount: boolean; onClose: () => void; onApply: (seasonId: number) => void; onLogin: () => void }) {

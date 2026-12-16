@@ -55,6 +55,60 @@ class CustomerRegistrationSerializer(serializers.Serializer):
         return user
 
 
+class AccountRegistrationSerializer(serializers.Serializer):
+    """Create one login that can be a client, a student, or both."""
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, min_length=8, trim_whitespace=False)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=40)
+    account_type = serializers.ChoiceField(
+        choices=[("CLIENT", "Client"), ("STUDENT", "Student"), ("BOTH", "Client and student")],
+        default="BOTH",
+    )
+    customer_type = serializers.ChoiceField(choices=CustomerProfile.CustomerType.choices, default="INDIVIDUAL")
+    company_name = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+    def validate_username(self, value):
+        if User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError("This username is already in use.")
+        return value
+
+    def validate_email(self, value):
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("An account with this email already exists.")
+        return value
+
+    def validate(self, attrs):
+        if attrs.get("customer_type") == CustomerProfile.CustomerType.COMPANY and not attrs.get("company_name", "").strip():
+            raise serializers.ValidationError({"company_name": "Company name is required for company accounts."})
+        if attrs.get("account_type") in ("STUDENT", "BOTH"):
+            from formations.models import StudentProfile
+            if StudentProfile.objects.filter(phone_number=attrs["phone"]).exists():
+                raise serializers.ValidationError({"phone": "This phone number is already registered as a student."})
+        return attrs
+
+    def create(self, validated_data):
+        from django.db import transaction
+        from formations.models import StudentProfile
+
+        password = validated_data.pop("password")
+        phone = validated_data.pop("phone")
+        account_type = validated_data.pop("account_type", "BOTH")
+        customer_type = validated_data.pop("customer_type", "INDIVIDUAL")
+        company_name = validated_data.pop("company_name", "")
+        with transaction.atomic():
+            user = User.objects.create_user(password=password, **validated_data)
+            if account_type in ("CLIENT", "BOTH"):
+                CustomerProfile.objects.create(
+                    user=user, phone=phone, customer_type=customer_type, company_name=company_name
+                )
+            if account_type in ("STUDENT", "BOTH"):
+                StudentProfile.objects.create(user=user, phone_number=phone)
+        return user
+
+
 class CustomerProfileSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)

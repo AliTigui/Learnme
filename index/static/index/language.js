@@ -1,5 +1,9 @@
 // ../shared/french.ts
 var e = {
+	"Account role": "Rôle du compte",
+	"Client + student": "Client + étudiant",
+	"Client only": "Client uniquement",
+	"Student only": "Étudiant uniquement",
 	"Signed in as": "Connecté en tant que",
 	seats: "places",
 	"sessions total": "sessions au total",
@@ -2130,6 +2134,10 @@ var e = {
 	"Sign out": "تسجيل الخروج",
 	"Log in": "تسجيل الدخول",
 	"Join Learn Me": "انضم إلى علمني",
+	"Account role": "دور الحساب",
+	"Client + student": "عميل + طالب",
+	"Client only": "عميل فقط",
+	"Student only": "طالب فقط",
 	"Create account": "إنشاء حساب",
 	"Create an account": "إنشاء حساب",
 	"Create your account": "أنشئ حسابك",

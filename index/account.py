@@ -1,5 +1,6 @@
 from django.contrib.auth import login, logout
 from django.utils.decorators import method_decorator
+from rest_framework import status
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -19,8 +20,29 @@ class AccountView(APIView):
             "authenticated": authenticated,
             "is_staff": bool(authenticated and (user.is_staff or user.is_superuser)),
             "is_superuser": bool(authenticated and user.is_superuser),
+            "is_customer": bool(authenticated and hasattr(user, "customer_profile")),
+            "is_student": bool(authenticated and hasattr(user, "student_profile")),
             "name": (user.get_full_name() or user.get_username()) if authenticated else "",
         })
+
+
+class AccountRegisterView(APIView):
+    """One account creation flow: client, student, or both."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from store.serializers import AccountRegistrationSerializer
+
+        serializer = AccountRegistrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        account_type = serializer.validated_data.get("account_type", "BOTH")
+        return Response({
+            "user_id": user.id,
+            "username": user.username,
+            "account_type": account_type,
+            "detail": "Account created.",
+        }, status=status.HTTP_201_CREATED)
 
 
 class AccountSessionView(APIView):
