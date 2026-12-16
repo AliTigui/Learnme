@@ -16,12 +16,19 @@ class AccountView(APIView):
     def get(self, request):
         user = request.user
         authenticated = user.is_authenticated
+        details = getattr(user, "account_details", None) if authenticated else None
         return Response({
             "authenticated": authenticated,
             "is_staff": bool(authenticated and (user.is_staff or user.is_superuser)),
             "is_superuser": bool(authenticated and user.is_superuser),
             "is_customer": bool(authenticated and hasattr(user, "customer_profile")),
             "is_student": bool(authenticated and hasattr(user, "student_profile")),
+            "is_minor": bool(details and details.is_minor),
+            "guardian_phone": details.guardian_phone if details else "",
+            "address_line": details.address_line if details else "",
+            "city": details.city if details else "",
+            "wilaya": details.wilaya if details else "",
+            "postal_code": details.postal_code if details else "",
             "name": (user.get_full_name() or user.get_username()) if authenticated else "",
         })
 

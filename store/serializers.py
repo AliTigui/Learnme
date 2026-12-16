@@ -69,6 +69,12 @@ class AccountRegistrationSerializer(serializers.Serializer):
     )
     customer_type = serializers.ChoiceField(choices=CustomerProfile.CustomerType.choices, default="INDIVIDUAL")
     company_name = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    is_minor = serializers.BooleanField(required=False, default=False)
+    guardian_phone = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    address_line = serializers.CharField(max_length=255)
+    city = serializers.CharField(max_length=100)
+    wilaya = serializers.CharField(max_length=100)
+    postal_code = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -83,6 +89,8 @@ class AccountRegistrationSerializer(serializers.Serializer):
     def validate(self, attrs):
         if attrs.get("customer_type") == CustomerProfile.CustomerType.COMPANY and not attrs.get("company_name", "").strip():
             raise serializers.ValidationError({"company_name": "Company name is required for company accounts."})
+        if attrs.get("is_minor") and not attrs.get("guardian_phone", "").strip():
+            raise serializers.ValidationError({"guardian_phone": "Add a parent or guardian phone number for a minor account."})
         if attrs.get("account_type") in ("STUDENT", "BOTH"):
             from formations.models import StudentProfile
             if StudentProfile.objects.filter(phone_number=attrs["phone"]).exists():
@@ -92,14 +100,30 @@ class AccountRegistrationSerializer(serializers.Serializer):
     def create(self, validated_data):
         from django.db import transaction
         from formations.models import StudentProfile
+        from index.models import AccountDetails
 
         password = validated_data.pop("password")
         phone = validated_data.pop("phone")
         account_type = validated_data.pop("account_type", "BOTH")
         customer_type = validated_data.pop("customer_type", "INDIVIDUAL")
         company_name = validated_data.pop("company_name", "")
+        is_minor = validated_data.pop("is_minor", False)
+        guardian_phone = validated_data.pop("guardian_phone", "")
+        address_line = validated_data.pop("address_line", "")
+        city = validated_data.pop("city", "")
+        wilaya = validated_data.pop("wilaya", "")
+        postal_code = validated_data.pop("postal_code", "")
         with transaction.atomic():
             user = User.objects.create_user(password=password, **validated_data)
+            AccountDetails.objects.create(
+                user=user,
+                is_minor=is_minor,
+                guardian_phone=guardian_phone,
+                address_line=address_line,
+                city=city,
+                wilaya=wilaya,
+                postal_code=postal_code,
+            )
             if account_type in ("CLIENT", "BOTH"):
                 CustomerProfile.objects.create(
                     user=user, phone=phone, customer_type=customer_type, company_name=company_name

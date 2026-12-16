@@ -53,6 +53,9 @@
 .field-label input::placeholder, .field-label textarea::placeholder, .stack-form input::placeholder { color: #afbab9; }
 .field-label textarea { resize: vertical; }
 .field-label select:disabled { background: #f4f7f5; color: #a6b1b0; }
+.field-optional { color: #98a8ab; font-weight: 500; }
+.checkbox-field { margin: 0 0 14px; display: flex; align-items: center; gap: 8px; color: #52696f; font-size: 10px; font-weight: 600; }
+.checkbox-field input[type="checkbox"] { width: 15px; min-height: 0; height: 15px; margin: 0; accent-color: #0d7a7f; }
 .price-range-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .price-range-fields input { min-width: 0; }
 .button { min-height: 43px; padding: 0 16px; display: inline-flex; justify-content: center; align-items: center; gap: 20px; border: 1px solid transparent; border-radius: 2px; text-decoration: none; font-size: 10px; font-weight: 800; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
