@@ -21,7 +21,24 @@ import type {
   StudentProfile, Tag, UserRole, WishlistEntry,
 } from "./types/formations";
 
-type View = "discover" | "programs" | "detail" | "student" | "staff";
+type View = "discover" | "programs" | "detail" | "program-detail" | "student" | "staff";
+type DetailTarget = { kind: "formation" | "program"; slug: string };
+
+function detailFromLocation(): DetailTarget | null {
+  const match = window.location.pathname.match(/\/(?:courses|formations)\/(formation|program)\/([^/]+)\/?$/);
+  if (match) return { kind: match[1] as DetailTarget["kind"], slug: decodeURIComponent(match[2]) };
+  const query = new URLSearchParams(window.location.search);
+  if (query.get("formation")) return { kind: "formation", slug: query.get("formation")! };
+  if (query.get("program")) return { kind: "program", slug: query.get("program")! };
+  return null;
+}
+
+function viewFromLocation(): View {
+  const detail = detailFromLocation();
+  if (detail) return detail.kind === "program" ? "program-detail" : "detail";
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === "programs" || view === "student" || view === "staff" ? view : "discover";
+}
 type StaffPage = "overview" | "applications" | "seasons" | "students" | "attendance" | "catalogue" | "programs" | "teachers";
 type Toast = { kind: "success" | "error" | "info"; text: string };
 type Editor =
@@ -75,6 +92,7 @@ function seasonIncludesFormation(season: Season, formationId: string, programs: 
 
 function enrollmentMatchesFormation(item: Enrollment, formationId: string, seasons: Season[], programs: Program[]) {
   if (!formationId || formationId === "all") return true;
+  if (item.courses?.length) return item.courses.some(course => String(course.id) === formationId);
   if (item.formation_id && String(item.formation_id) === formationId) return true;
   if (item.program_id) {
     const program = programs.find((entry) => entry.id === item.program_id);
@@ -321,7 +339,7 @@ async function copyToClipboard(value: string): Promise<boolean> {
     return false;
   }
 }
-const formationShareHref = (slug: string) => `/formations/formation/${slug}/`;
+const formationShareHref = (slug: string) => `/courses/formation/${slug}/`;
 const programShareHref = (slug: string) => `/courses/program/${slug}/`;
 
 function videoEmbedUrl(value: string): string | null {
@@ -365,7 +383,7 @@ function canRecordPayment(item: Enrollment) {
 
 function App() {
   const { lang, setLanguage } = useI18n();
-  const [view, setView] = useState<View>("discover");
+  const [view, setView] = useState<View>(viewFromLocation);
   const [staffPage, setStaffPage] = useState<StaffPage>("overview");
   const [role, setRole] = useState<UserRole>("guest");
   const [profile, setProfile] = useState<StudentProfile | null>(null);
@@ -377,6 +395,7 @@ function App() {
   const [editor, setEditor] = useState<Editor>(null);
   const [authMode, setAuthMode] = useState<"login" | "register" | null>(() => new URLSearchParams(window.location.search).has("signin") ? "login" : null);
   const [applyFormation, setApplyFormation] = useState<Formation | null>(null);
+  const [applyProgram, setApplyProgram] = useState<Program | null>(null);
 
   const [formations, setFormations] = useState<Formation[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -388,11 +407,16 @@ function App() {
   const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [levelFilter, setLevelFilter] = useState("");
   const [sort, setSort] = useState("title");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Formation | null>(null);
+  const [selectedProgram, setSelectedProgram] = useState<Program | null>(null);
+  const [detailTarget, setDetailTarget] = useState<DetailTarget | null>(detailFromLocation);
+  const [detailLoading, setDetailLoading] = useState(Boolean(detailTarget));
+  const [detailError, setDetailError] = useState("");
+  const [detailAttempt, setDetailAttempt] = useState(0);
+  const [programCategoryFilters, setProgramCategoryFilters] = useState<string[]>([]);
+  const [programSearch, setProgramSearch] = useState("");
+  const [interestBusy, setInterestBusy] = useState(false);
   const [activeTab, setActiveTab] = useState("Overview");
-  const [highlightProgram, setHighlightProgram] = useState<number | null>(null);
-  const deepLinkDone = useRef(false);
-  const detailPushed = useRef(false);
 
   const [wishlist, setWishlist] = useState<WishlistEntry[]>([]);
   const [myEnrollments, setMyEnrollments] = useState<Enrollment[]>([]);
@@ -500,61 +524,34 @@ function App() {
   }, [role, loadStudentData, loadWorkerData]);
 
   useEffect(() => {
-    if (deepLinkDone.current || loading || !formations.length) return;
-    const query = new URLSearchParams(window.location.search);
-    const formationSlug = window.location.pathname.match(/\/formations\/formation\/([^/]+)\/?$/)?.[1] || query.get("formation");
-    const programSlug = window.location.pathname.match(/\/formations\/program\/([^/]+)\/?$/)?.[1] || query.get("program");
-    if (formationSlug) {
-      const match = formations.find((item) => item.slug === decodeURIComponent(formationSlug));
-      if (match) {
-        deepLinkDone.current = true;
-        setSelectedId(match.id);
-        setActiveTab("Overview");
-        setView("detail");
-      }
-      return;
-    }
-    if (programSlug) {
-      const match = programs.find((item) => item.slug === decodeURIComponent(programSlug));
-      if (match) {
-        deepLinkDone.current = true;
-        setView("programs");
-        setHighlightProgram(match.id);
-        window.setTimeout(() => document.getElementById(`program-${match.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
-      }
-    }
-  }, [loading, formations, programs]);
-
-  useEffect(() => {
     const handlePop = () => {
-      const path = window.location.pathname;
-      const query = new URLSearchParams(window.location.search);
-      const formationSlug = path.match(/\/formations\/formation\/([^/]+)\/?$/)?.[1] || query.get("formation");
-      const programSlug = path.match(/\/formations\/program\/([^/]+)\/?$/)?.[1] || query.get("program");
-      if (formationSlug) {
-        const match = formations.find((item) => item.slug === decodeURIComponent(formationSlug));
-        if (match) {
-          setSelectedId(match.id);
-          setActiveTab("Overview");
-          setView("detail");
-          return;
-        }
-      }
-      if (programSlug) {
-        const match = programs.find((item) => item.slug === decodeURIComponent(programSlug));
-        if (match) {
-          setView("programs");
-          setHighlightProgram(match.id);
-          return;
-        }
-      }
-      setSelectedId(null);
-      setHighlightProgram(null);
-      setView("discover");
+      const target = detailFromLocation();
+      setDetailTarget(target);
+      setSelected(null);
+      setSelectedProgram(null);
+      setDetailLoading(Boolean(target));
+      setDetailError("");
+      setActiveTab("Overview");
+      setView(viewFromLocation());
     };
     window.addEventListener("popstate", handlePop);
     return () => window.removeEventListener("popstate", handlePop);
-  }, [formations, programs]);
+  }, []);
+
+  useEffect(() => {
+    if (!detailTarget) return;
+    let active = true;
+    setDetailLoading(true);
+    setDetailError("");
+    const path = `/${detailTarget.kind === "program" ? "programs" : "catalog"}/${encodeURIComponent(detailTarget.slug)}/`;
+    api.get<Formation | Program>(path).then(item => {
+      if (!active) return;
+      if (detailTarget.kind === "program") setSelectedProgram(item as Program);
+      else setSelected(item as Formation);
+    }).catch(err => { if (active) setDetailError(errorMessage(err)); })
+      .finally(() => { if (active) setDetailLoading(false); });
+    return () => { active = false; };
+  }, [detailTarget, detailAttempt]);
 
   const visibleFormations = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -567,35 +564,34 @@ function App() {
     }).sort((a, b) => sort === "price-low" ? Number(a.price) - Number(b.price) : sort === "price-high" ? Number(b.price) - Number(a.price) : sort === "hours" ? a.duration_hours - b.duration_hours : a.title.localeCompare(b.title));
   }, [formations, search, categoryFilters, tagFilters, levelFilter, sort]);
 
-  const selected = formations.find((item) => item.id === selectedId) ?? null;
+  const visiblePrograms = programs.filter(program => program.is_published
+    && (!programCategoryFilters.length || program.categories.some(category => programCategoryFilters.includes(String(category.id))))
+    && [program.title, program.title_ar, program.summary, program.summary_ar, ...program.formations.map(course => course.title)].join(" ").toLowerCase().includes(programSearch.trim().toLowerCase()));
   const displayName = profile?.full_name || profile?.first_name || (role === "worker" ? "School staff" : "Learner");
 
   const go = (next: View) => {
+    setDetailTarget(null);
     setView(next);
+    const path = next === "discover" ? "/courses/" : `/courses/?view=${next}`;
+    if (window.location.pathname + window.location.search !== path) window.history.pushState(null, "", path);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const openFormation = (formation: Formation) => {
-    setSelectedId(formation.id);
+  const openDetail = (kind: DetailTarget["kind"], slug: string) => {
+    setSelected(null);
+    setSelectedProgram(null);
+    setDetailLoading(true);
+    setDetailError("");
+    setDetailTarget({ kind, slug });
     setActiveTab("Overview");
-    go("detail");
-    const path = formationShareHref(formation.slug);
-    if (window.location.pathname !== path) {
-      window.history.pushState({ formation: formation.slug }, "", path);
-      detailPushed.current = true;
-    }
+    setView(kind === "program" ? "program-detail" : "detail");
+    const path = kind === "program" ? programShareHref(slug) : formationShareHref(slug);
+    if (window.location.pathname !== path) window.history.pushState(null, "", path);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
-
-  const closeFormation = () => {
-    if (detailPushed.current) {
-      window.history.back();
-      return;
-    }
-    if ((window.location.pathname.startsWith("/courses/formation/") || window.location.pathname.startsWith("/formations/formation/"))) {
-      window.history.replaceState(null, "", "/courses/");
-    }
-    go("discover");
-  };
+  const openFormation = (formation: { slug: string }) => openDetail("formation", formation.slug);
+  const openProgram = (program: { slug: string }) => openDetail("program", program.slug);
+  const closeFormation = () => go("discover");
 
   const shareFormation = async (formation: Formation) => {
     const url = shareLink(formationShareHref(formation.slug));
@@ -655,27 +651,32 @@ function App() {
     }
   };
 
-  const toggleWishlist = async (formation: Formation) => {
-    const existing = wishlist.find((item) => item.formation === formation.id);
+  const toggleInterest = async (kind: "formation" | "program", id: number) => {
+    if (interestBusy) return;
+    const existing = wishlist.find((item) => item[kind] === id);
     if (role !== "student") {
-      notify("info", "Create a student account and sign in to save formations.");
+      notify("info", "Sign in with a student account to register your interest.");
       setAuthMode("register");
       return;
     }
+    setInterestBusy(true);
     try {
       if (existing) {
         await api.delete(`/wishlist/${existing.id}/`);
         setWishlist((current) => current.filter((item) => item.id !== existing.id));
-        notify("success", "Removed from your learning list.");
+        notify("success", "Interest removed.");
       } else {
-        const entry = await api.post<WishlistEntry>("/wishlist/", { formation: formation.id });
-        setWishlist((current) => [entry, ...current]);
-        notify("success", "Saved to your learning list.");
+        const entry = await api.post<WishlistEntry>("/wishlist/", { [kind]: id });
+        setWishlist((current) => [entry, ...current.filter(item => item.id !== entry.id)]);
+        notify("success", "Your interest has been saved.");
       }
     } catch (err) {
       notify("error", errorMessage(err));
+    } finally {
+      setInterestBusy(false);
     }
   };
+  const toggleWishlist = (formation: { id: number }) => toggleInterest("formation", formation.id);
 
   const applyToSeason = async (seasonId: number) => {
     if (role !== "student") {
@@ -686,6 +687,7 @@ function App() {
     const ok = await runMutation(() => api.post("/enrollments/", { season: seasonId }), "Application submitted. Our team will contact you.");
     if (ok) {
       setApplyFormation(null);
+      setApplyProgram(null);
       go("student");
     }
   };
@@ -713,7 +715,7 @@ function App() {
     /> : <>
       <nav className="lm-subnav" aria-label="Courses navigation">
         <button className={view === "discover" ? "active" : ""} onClick={() => go("discover")}>Courses</button>
-        <button className={view === "programs" ? "active" : ""} onClick={() => go("programs")}>Programs</button>
+        <button className={view === "programs" || view === "program-detail" ? "active" : ""} onClick={() => go("programs")}>Programs</button>
         {role === "student" && <button className={view === "student" ? "active" : ""} onClick={() => go("student")}>My learning</button>}
         {role === "worker" && <button className="lm-subnav-end" onClick={() => go("staff")}>Manage courses</button>}
       </nav>
@@ -749,7 +751,7 @@ function App() {
           </div>}
           {error && <div className="inline-error">{error}</div>}
           <div className="results-meta"><span><b>{loading ? "…" : visibleFormations.length}</b> courses</span></div>
-          {visibleFormations.length ? <div className="formation-grid">{visibleFormations.map((formation) => <FormationCard key={formation.id} formation={formation} canSave={role === "student"} saved={wishlist.some((item) => item.formation === formation.id)} onOpen={() => openFormation(formation)} onSave={() => void toggleWishlist(formation)} onShare={() => void shareFormation(formation)} />)}</div> : !loading && <EmptyState title="No courses found" body="Try a different search or clear your filters." action={() => { setSearch(""); setCategoryFilters([]); setLevelFilter(""); setTagFilters([]); }} />}
+          {visibleFormations.length ? <div className="formation-grid">{visibleFormations.map((formation) => <FormationCard key={formation.id} formation={formation} canSave={role !== "worker"} interestBusy={interestBusy} saved={wishlist.some((item) => item.formation === formation.id)} onOpen={() => openFormation(formation)} onSave={() => void toggleWishlist(formation)} onShare={() => void shareFormation(formation)} />)}</div> : !loading && <EmptyState title="No courses found" body="Try a different search or clear your filters." action={() => { setSearch(""); setCategoryFilters([]); setLevelFilter(""); setTagFilters([]); }} />}
         </section>
         <section className="why-section section-wrap" id="why"><div className="section-heading"><div><div className="eyebrow">THE LEARN ME WAY</div><h2>Knowledge is good.<br /><span>Knowing how is better.</span></h2></div><p className="heading-side">We believe the best way to learn is to get your hands busy, ask better questions, and turn ideas into things that work.</p></div><div className="why-grid"><WhyCard icon={<Cpu />} number="01" title="Learn by doing" text="Work with real tools, components and technology—not just slides." /><WhyCard icon={<Users />} number="02" title="Learn together" text="Grow with supportive instructors and a community of curious minds." /><WhyCard icon={<Award />} number="03" title="Build confidence" text="Finish with practical projects that show what you can do." /></div></section>
       </main>}
@@ -757,12 +759,30 @@ function App() {
       {view === "programs" && <main className="inner-page section-wrap">
         <div className="breadcrumb"><button onClick={() => go("discover")}>Home</button><ChevronRight size={14} /> Programs</div>
         <div className="page-intro"><div className="eyebrow">LEARNING JOURNEYS</div><h1>Go beyond a single <span>course.</span></h1><p>Programs connect courses into a clear path, so every new skill builds on the last.</p></div>
-            {programs.some(program => program.is_published) ? <div className="program-grid">{programs.filter(program => program.is_published).map((program) => <ProgramCard key={program.id} program={program} formations={formations} onOpen={openFormation} onShare={() => void shareProgram(program)} highlighted={highlightProgram === program.id} />)}</div> : <EmptyState title="No published programs yet" body="Learning programs will appear here when the school publishes them." action={() => go("discover")} />}
+        <div className="catalogue-toolbar">
+          <div className="search-box"><Search size={18} /><input aria-label="Search programs" value={programSearch} onChange={event => setProgramSearch(event.target.value)} placeholder="Search programs..." /></div>
+          <MultiSelectMenu label="Filter programs by categories" values={programCategoryFilters} onChange={setProgramCategoryFilters} options={categories.map(category => ({ value: String(category.id), label: localized(category, "name") }))} placeholder="All categories" />
+          {(programCategoryFilters.length > 0 || programSearch) && <button className="text-btn" onClick={() => { setProgramCategoryFilters([]); setProgramSearch(""); }}>Clear filters</button>}
+        </div>
+        <div className="results-meta"><span><b>{loading ? "…" : visiblePrograms.length}</b> programs</span></div>
+        {visiblePrograms.length ? <div className="program-grid">{visiblePrograms.map(program => <ProgramCard key={program.id} program={program} onOpen={() => openProgram(program)} onOpenCourse={openFormation} onShare={() => void shareProgram(program)} canSave={role !== "worker"} saved={wishlist.some(item => item.program === program.id)} interestBusy={interestBusy} onSave={() => void toggleInterest("program", program.id)} />)}</div> : !loading && <EmptyState title="No programs found" body="Try another category or search. Published programs will appear here." action={() => { setProgramCategoryFilters([]); setProgramSearch(""); }} />}
       </main>}
 
-      {view === "detail" && selected && <FormationDetail
+      {(view === "detail" || view === "program-detail") && (detailLoading || detailError) && <main className="inner-page section-wrap">
+        {detailLoading ? <p role="status">Loading details…</p> : <div role="alert"><p>{detailError}</p><button className="outline-btn" onClick={() => setDetailAttempt(attempt => attempt + 1)}>Retry</button></div>}
+        <button className="text-btn" onClick={() => go(view === "program-detail" ? "programs" : "discover")}>Back to catalogue</button>
+      </main>}
+
+      {view === "program-detail" && selectedProgram && !detailLoading && !detailError && <ProgramDetail
+        program={selectedProgram} onBack={() => go("programs")} onOpenCourse={openFormation}
+        onApply={() => setApplyProgram(selectedProgram)} onShare={() => void shareProgram(selectedProgram)}
+        saved={wishlist.some(item => item.program === selectedProgram.id)} canSave={role !== "worker"}
+        interestBusy={interestBusy} onSave={() => void toggleInterest("program", selectedProgram.id)}
+      />}
+
+      {view === "detail" && selected && !detailLoading && !detailError && <FormationDetail
         formation={selected}
-        seasons={seasons.filter((season) => season.formation === selected.id && season.status === "OPEN")}
+        seasons={selected.seasons || []}
         programs={programs}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -771,7 +791,9 @@ function App() {
         onApply={() => setApplyFormation(selected)}
         onSave={() => void toggleWishlist(selected)}
         onShare={() => void shareFormation(selected)}
-        canSave={role === "student"}
+        canSave={role !== "worker"}
+        interestBusy={interestBusy}
+        onOpenProgram={openProgram}
       />}
 
       {view === "student" && role === "student" && <StudentPortal
@@ -780,9 +802,11 @@ function App() {
         payments={myPayments}
         wishlist={wishlist}
         formations={formations}
+        programs={programs}
+        onOpenProgram={openProgram}
         onOpen={openFormation}
         onBrowse={() => go("discover")}
-        onRemove={(entry) => void toggleWishlist(formations.find((item) => item.id === entry.formation) || { id: entry.formation } as Formation)}
+        onRemove={(entry) => void toggleInterest(entry.program ? "program" : "formation", (entry.program || entry.formation)!)}
       />}
 
     </>}
@@ -790,9 +814,9 @@ function App() {
     <SiteFooter lang={lang} />
 
     {authMode && <AuthModal mode={authMode} busy={busy} onClose={() => setAuthMode(null)} onLogin={handleLogin} onRegister={handleRegister} onSwitch={() => setAuthMode(authMode === "login" ? "register" : "login")} />}
-    {applyFormation && <ApplyModal formation={applyFormation} seasons={seasons.filter((season) => season.formation === applyFormation.id && season.status === "OPEN")} busy={busy} needsAccount={role !== "student"} onClose={() => setApplyFormation(null)} onApply={applyToSeason} onLogin={() => { setApplyFormation(null); setAuthMode("login"); }} />}
+    {(applyFormation || applyProgram) && <ApplyModal target={(applyProgram || applyFormation)!} isProgram={Boolean(applyProgram)} seasons={((applyProgram || applyFormation)?.seasons || []).filter(season => season.status === "OPEN" && season.remaining_places > 0 && !myEnrollments.some(enrollment => enrollment.season === season.id))} busy={busy} needsAccount={role !== "student"} onClose={() => { setApplyFormation(null); setApplyProgram(null); }} onApply={applyToSeason} onLogin={() => { setApplyFormation(null); setApplyProgram(null); setAuthMode("login"); }} />}
     {editor?.kind === "formation" && <FormationEditor item={editor.item} categories={categories} tags={tags} busy={busy} onClose={() => setEditor(null)} onSave={(payload) => runMutation(() => editor.item ? api.patch(`/catalog/${editor.item.slug}/`, payload) : api.post("/catalog/", payload), editor.item ? "Course updated." : "Course created.").then((ok) => { if (ok) setEditor(null); return ok; })} />}
-    {editor?.kind === "program" && <ProgramEditor item={editor.item} formations={formations} busy={busy} onClose={() => setEditor(null)} onSave={(payload) => runMutation(() => editor.item ? api.patch(`/programs/${editor.item.slug}/`, payload) : api.post("/programs/", payload), editor.item ? "Program updated." : "Program created.").then((ok) => { if (ok) setEditor(null); return ok; })} />}
+    {editor?.kind === "program" && <ProgramEditor item={editor.item} formations={formations} categories={categories} busy={busy} onClose={() => setEditor(null)} onSave={(payload) => runMutation(() => editor.item ? api.patch(`/programs/${editor.item.slug}/`, payload) : api.post("/programs/", payload), editor.item ? "Program updated." : "Program created.").then((ok) => { if (ok) setEditor(null); return ok; })} />}
     {editor?.kind === "season" && <SeasonEditor item={editor.item} formations={formations} programs={programs} busy={busy} onClose={() => setEditor(null)} onSave={(payload) => runMutation(() => editor.item ? api.patch(`/seasons/${editor.item.id}/`, payload) : api.post("/seasons/", payload), editor.item ? "Season updated." : "Season created.").then((ok) => { if (ok) setEditor(null); return ok; })} />}
     {editor?.kind === "student" && <StudentEditor item={editor.item} busy={busy} onClose={() => setEditor(null)} onSave={(payload) => runMutation(() => editor.item ? api.patch(`/students/${editor.item.id}/`, payload) : api.post("/students/", payload), editor.item ? "Student updated." : "Student account created.").then((ok) => { if (ok) setEditor(null); return ok; })} />}
     {editor?.kind === "session" && <SessionEditor seasons={seasons.filter((season) => season.status === "STARTED")} busy={busy} onClose={() => setEditor(null)} onSave={(payload) => runMutation(() => api.post("/sessions/", payload), "Class session created.").then((ok) => { if (ok) setEditor(null); return ok; })} />}
@@ -802,18 +826,22 @@ function App() {
   </div>;
 }
 
-function FormationCard({ formation, saved, onOpen, onSave, onShare, canSave = false }: { formation: Formation; saved: boolean; onOpen: () => void; onSave: () => void; onShare: () => void; canSave?: boolean }) {
+function InterestButton({ saved, busy, onClick }: { saved: boolean; busy: boolean; onClick: () => void }) {
+  return <button className={`outline-btn interest-button ${saved ? "saved-outline" : ""}`} type="button" aria-pressed={saved} disabled={busy} onClick={onClick}><BookMarked size={16} />{saved ? "Interested" : "I'm interested"}</button>;
+}
+
+function FormationCard({ formation, saved, onOpen, onSave, onShare, canSave = false, interestBusy }: { formation: Formation; saved: boolean; onOpen: () => void; onSave: () => void; onShare: () => void; canSave?: boolean; interestBusy: boolean }) {
   const category = localized(formation.categories[0], "name") || "Formation";
   return <article className={`formation-card ${!formation.image ? "formation-text-card" : ""}`}>
     <div className={`card-image ${!formation.image ? "no-photo" : ""}`}>
       {formation.image && <button type="button" className="formation-image-link" onClick={onOpen} aria-label={`View ${localized(formation, "title")}`}><img src={mediaUrl(formation.image)} alt={localized(formation, "title")} loading="lazy" /></button>}
       <span className="image-category">{category}</span>
-      {canSave && <button className={`save-btn ${saved ? "saved" : ""}`} aria-label="Save course" onClick={onSave}><BookMarked size={17} /></button>}
     </div>
     <div className="card-content">
       <div className="card-meta"><span className={`level-dot ${formation.level.toLowerCase()}`}></span>{levelLabel(formation.level)}<span className="meta-sep">·</span><Clock3 size={13} />{formation.duration_hours} hours<span className="meta-sep">·</span><span className="delivery-pill">{deliveryModeLabel(formation.delivery_mode || "ONSITE")}</span></div>
       <h3><button type="button" className="formation-title-link" onClick={onOpen}>{localized(formation, "title")}</button></h3>
       <p>{localized(formation, "short_description") || localized(formation, "description")}</p>
+      {canSave && <InterestButton saved={saved} busy={interestBusy} onClick={onSave} />}
       <div className="tag-row">{formation.tags.slice(0, 3).map((tag) => <span key={tag.id}>#{localized(tag, "name")}</span>)}</div>
       {formation.teacher_name && <p><span>Teacher</span>: <span data-no-translate>{formation.teacher_name}</span></p>}
       <div className="card-footer"><div><small>COURSE PRICE</small><strong>{money(formation.price)}</strong>{Number(formation.entrance_fee) > 0 && <small>Entrance {money(formation.entrance_fee)}</small>}</div><div className="card-footer-actions"><button className="card-share" type="button" onClick={onShare} aria-label={`Share ${localized(formation, "title")}`} title="Copy shareable link"><Share2 size={16} /></button><button className="card-arrow" onClick={onOpen} aria-label={`View ${localized(formation, "title")}`}><ArrowUpRight size={19} /></button></div></div>
@@ -821,35 +849,87 @@ function FormationCard({ formation, saved, onOpen, onSave, onShare, canSave = fa
   </article>;
 }
 
-function ProgramCard({ program, formations, onOpen, onShare, highlighted = false }: { program: Program; formations: Formation[]; onOpen: (formation: Formation) => void; onShare: () => void; highlighted?: boolean }) {
-  return <article id={`program-${program.id}`} className={`program-card ${!program.image ? "program-text-card" : ""} ${highlighted ? "program-highlighted" : ""}`}>
-    {program.image && <div className="program-image"><img src={mediaUrl(program.image)} alt={localized(program, "title")} loading="lazy" /></div>}
+function ProgramCard({ program, onOpen, onOpenCourse, onShare, saved, onSave, canSave, interestBusy }: { program: Program; onOpen: () => void; onOpenCourse: (course: { slug: string }) => void; onShare: () => void; saved: boolean; onSave: () => void; canSave: boolean; interestBusy: boolean }) {
+  return <article id={`program-${program.id}`} className={`program-card ${!program.image ? "program-text-card" : ""}`}>
+    {program.image && <button type="button" className="program-image program-image-link" onClick={onOpen} aria-label={`View ${localized(program, "title")}`}><img src={mediaUrl(program.image)} alt={localized(program, "title")} loading="lazy" /></button>}
     <div className="program-body">
-      <div className="program-level">{program.formations.length} formations</div>
-      <h2>{localized(program, "title")}</h2>
+      <div className="program-level">{program.formations.length} courses</div>
+      <div className="tag-row">{program.categories.map(category => <span key={category.id}>{localized(category, "name")}</span>)}</div>
+      <h2><button type="button" className="formation-title-link" onClick={onOpen}>{localized(program, "title")}</button></h2>
       <h4>{money(program.price)}</h4>
-      <p>{localized(program, "description") || "A structured path built from related formations."}</p>
-      <div className="program-members">{program.formations.map((item, index) => <button key={item.id} onClick={() => { const match = formations.find((formation) => formation.id === item.id); if (match) onOpen(match); }}><span>0{index + 1}</span>{localized(item, "title")}<ArrowUpRight size={14} /></button>)}</div>
+      <p>{localized(program, "summary") || "A structured path built from related courses."}</p>
+      <div className="program-members">{program.formations.map((item, index) => <button key={item.id} onClick={() => onOpenCourse(item)}><span>{String(index + 1).padStart(2, "0")}</span>{localized(item, "title")}<ArrowUpRight size={14} /></button>)}</div>
+      <div className="detail-cta"><button className="btn btn-primary" onClick={onOpen}>View program <ArrowRight size={16} /></button>{canSave && <InterestButton saved={saved} busy={interestBusy} onClick={onSave} />}</div>
       <div className="program-price"><div><small>PROGRAM PRICE</small><strong>{money(program.price)}</strong></div><button className="card-share" type="button" onClick={onShare} aria-label={`Share ${localized(program, "title")}`} title="Copy shareable link"><Share2 size={15} /> Share</button></div>
     </div>
   </article>;
 }
 
-function FormationDetail({ formation, seasons, programs, activeTab, setActiveTab, onBack, onApply, onSave, onShare, saved, canSave }: {
+function PublicSeasons({ seasons }: { seasons: Season[] }) {
+  return seasons.length ? <div className="public-season-list">{seasons.map(season => <div className="season-mini" key={season.id}>
+    <b>{localized(season, "name")}</b>
+    <span className={`status-badge ${statusClass(season.status)}`}>{season.status === "STARTED" ? "Active · In progress" : "Upcoming · Applications open"}</span>
+    <span>{dateLabel(season.starts_on)} – {dateLabel(season.ends_on)}</span>
+    <small>{season.status === "OPEN" ? `${season.remaining_places} places left · ` : ""}{money(season.effective_price)}</small>
+  </div>)}</div> : <p className="muted">No active or upcoming seasons yet. Mark your interest and check back for new dates.</p>;
+}
+
+function ProgramDetail({ program, onBack, onOpenCourse, onApply, onShare, saved, onSave, canSave, interestBusy }: {
+  program: Program; onBack: () => void; onOpenCourse: (course: { slug: string }) => void;
+  onApply: () => void; onShare: () => void; saved: boolean; onSave: () => void; canSave: boolean; interestBusy: boolean;
+}) {
+  const seasons = program.seasons || [];
+  const canApply = seasons.some(season => season.status === "OPEN" && season.remaining_places > 0) && program.formations.length > 0;
+  return <main className="detail-page program-detail-page"><div className="section-wrap">
+    <div className="breadcrumb"><button onClick={onBack}>Programs</button><ChevronRight size={14} />{localized(program, "title")}</div>
+    <div className="detail-hero">
+      <div className="detail-copy">
+        <div className="detail-label">{program.categories.map(category => <span key={category.id}>{localized(category, "name")}</span>)}</div>
+        <h1>{localized(program, "title")}</h1>
+        <p>{localized(program, "summary")}</p>
+        <div className="detail-stats"><span><BookOpen />{program.formations.length} courses</span><span><Clock3 />{program.formations.reduce((total, course) => total + course.duration_hours, 0)} total hours</span></div>
+        <div className="detail-cta">
+          <button className="btn btn-primary" disabled={!canApply} onClick={onApply}>Apply for this program <ArrowRight size={17} /></button>
+          {canSave && <InterestButton saved={saved} busy={interestBusy} onClick={onSave} />}
+          <button className="outline-btn" onClick={onShare}><Share2 size={16} /> Share</button>
+        </div>
+        <p className="program-application-note">One program application includes all {program.formations.length} courses listed below.</p>
+      </div>
+      <div className={`detail-visual ${!program.image ? "detail-no-photo" : ""}`}>
+        {program.image && <img src={mediaUrl(program.image)} alt={localized(program, "title")} />}
+        <div className="detail-price"><small>PROGRAM FEE</small><strong>{money(program.price)}</strong><span>{Number(program.entrance_fee) > 0 ? `Entrance fee ${money(program.entrance_fee)} · the rest can be paid later` : "Includes all program courses"}</span></div>
+      </div>
+    </div>
+    <div className="detail-layout">
+      <div className="detail-main">
+        <section className="detail-tab-content"><h2>About this program</h2><p className="full-description">{localized(program, "description") || localized(program, "summary")}</p></section>
+        <section className="detail-tab-content"><h2>Courses in this program</h2>
+          <div className="program-members">{program.formations.map((course, index) => <button key={course.id} onClick={() => onOpenCourse(course)}><span>{String(index + 1).padStart(2, "0")}</span><strong>{localized(course, "title")}</strong><small>{course.duration_hours} hours</small><ArrowUpRight size={16} /></button>)}</div>
+          {!program.formations.length && <p>The course list will be announced soon.</p>}
+        </section>
+      </div>
+      <aside className="detail-aside"><div className="aside-card"><div className="aside-heading"><CalendarCheck size={19} /><b>Active & upcoming seasons</b></div><PublicSeasons seasons={seasons} /><button className="btn btn-primary full-btn" disabled={!canApply} onClick={onApply}>Apply for this program</button></div></aside>
+    </div>
+  </div></main>;
+}
+
+function FormationDetail({ formation, seasons, programs, activeTab, setActiveTab, onBack, onApply, onSave, onShare, saved, canSave, interestBusy, onOpenProgram }: {
   formation: Formation; seasons: Season[]; programs: Program[]; activeTab: string; setActiveTab: (value: string) => void;
   onBack: () => void; onApply: () => void; onSave: () => void; onShare: () => void; saved: boolean; canSave: boolean;
+  interestBusy: boolean; onOpenProgram: (program: { slug: string }) => void;
 }) {
   const program = programs.find((item) => item.formations.some((link) => link.id === formation.id));
   const embed = videoEmbedUrl(formation.video_url);
+  const canApply = seasons.some(season => season.status === "OPEN" && season.remaining_places > 0);
   return <main className="detail-page"><div className="section-wrap">
     <div className="breadcrumb"><button onClick={onBack}>Formations</button><ChevronRight size={14} />{localized(formation.categories[0], "name") || "Catalogue"}<ChevronRight size={14} />{localized(formation, "title")}</div>
     <div className="detail-hero">
       <div className="detail-copy">
         <div className="detail-label"><span>{localized(formation.categories[0], "name") || "Course"}</span><span>{levelLabel(formation.level)}</span><span>{deliveryModeLabel(formation.delivery_mode || "ONSITE")}</span></div>
         <h1>{localized(formation, "title")}</h1>
-        <p>{localized(formation, "description")}</p>
+        <p>{localized(formation, "short_description")}</p>
         <div className="detail-stats"><span><Clock3 />{formation.duration_hours} total hours</span><span><CalendarDays />{formation.duration_weeks ? `${formation.duration_weeks} weeks` : "Flexible weeks"}</span><span><GraduationCap />Practical projects</span></div>
-        <div className="detail-cta"><button className="btn btn-primary" onClick={onApply}>Apply for this course <ArrowRight size={17} /></button>{canSave && <button className={`outline-btn ${saved ? "saved-outline" : ""}`} onClick={onSave}><BookMarked size={16} />{saved ? "Saved" : "Save for later"}</button>}<button className="outline-btn" onClick={onShare}><Share2 size={16} /> Share</button></div>
+        <div className="detail-cta"><button className="btn btn-primary" disabled={!canApply} onClick={onApply}>Apply for this course <ArrowRight size={17} /></button>{canSave && <InterestButton saved={saved} busy={interestBusy} onClick={onSave} />}<button className="outline-btn" onClick={onShare}><Share2 size={16} /> Share</button></div>
       </div>
       <div className={`detail-visual ${!formation.image ? "detail-no-photo" : ""}`}>
         {formation.image && <img src={mediaUrl(formation.image)} alt={localized(formation, "title")} />}
@@ -860,19 +940,20 @@ function FormationDetail({ formation, seasons, programs, activeTab, setActiveTab
     <div className="detail-layout">
       <div className="detail-main">
         <div className="detail-tabs">{["Overview", "Topics", "Kit", "Seasons"].map((tab) => <button key={tab} className={activeTab === tab ? "active" : ""} onClick={() => setActiveTab(tab)}>{tab}</button>)}</div>
-        {activeTab === "Overview" && <div className="detail-tab-content"><h2>{localized(formation, "short_description") || "About this course"}</h2><p>{localized(formation, "description")}</p>{program && <div className="belongs-program"><Layers3 size={21} /><div><small>PART OF A LEARNING PATH</small><b>{localized(program, "title")}</b><span>{program.formations.length} formations · {money(program.price)}</span></div></div>}</div>}
+        {activeTab === "Overview" && <div className="detail-tab-content"><h2>About this course</h2><p className="full-description">{localized(formation, "description")}</p>{program && <div className="belongs-program"><Layers3 size={21} /><div><small>PART OF A LEARNING PATH</small><button className="text-btn" onClick={() => onOpenProgram(program)}>{localized(program, "title")} <ArrowRight size={16} /></button><span>{program.formations.length} courses · {money(program.price)}</span></div></div>}</div>}
         {activeTab === "Topics" && <div className="detail-tab-content"><h2>Categories and tags</h2><div className="tag-row">{formation.categories.map((item) => <span key={item.id}>{localized(item, "name")}</span>)}{formation.tags.map((item) => <span key={item.id}>#{localized(item, "name")}</span>)}</div>{!formation.categories.length && !formation.tags.length && <p>Topics will appear here when the school adds them.</p>}</div>}
         {activeTab === "Kit" && <div className="detail-tab-content"><h2>Included component kit</h2>{formation.components?.length ? <><p>These store products are part of the learning kit for this course. You can buy them from the school store.</p><div className="kit-public-list">{formation.components.map((component) => <div className="kit-public-row" key={component.id}>{component.product_image ? <img src={mediaUrl(component.product_image)} alt="" /> : <div className="image-fallback"><Layers3 size={18} /></div>}<div><b>{localized(component, "product_name")}</b><span>{component.product_reference} · {component.quantity} unit{component.quantity > 1 ? "s" : ""} per student{component.is_optional ? " · optional" : ""}</span>{localized(component, "note") && <small>{localized(component, "note")}</small>}</div><strong>{money(component.product_price)}</strong><a className="text-btn" href="/store/" target="_blank" rel="noreferrer">Open store <ArrowUpRight size={14} /></a></div>)}</div></> : <p>No component kit has been linked to this course yet.</p>}</div>}
-        {activeTab === "Seasons" && <div className="detail-tab-content"><h2>Open seasons</h2>{seasons.length ? seasons.map((season) => <div className="season-mini" key={season.id}><b>{localized(season, "name")}</b><span>{dateLabel(season.starts_on)} – {dateLabel(season.ends_on)}</span><div className="seat-meter"><span style={{ width: `${Math.min(100, season.capacity ? (season.confirmed_count / season.capacity) * 100 : 0)}%` }} /></div><small>{season.remaining_places} places left · {money(season.effective_price)}</small></div>) : <p className="muted">No upcoming season is currently open. Save this course and check again later.</p>}</div>}
+        {activeTab === "Seasons" && <div className="detail-tab-content"><h2>Active & upcoming seasons</h2><PublicSeasons seasons={seasons} /></div>}
       </div>
-      <aside className="detail-aside"><div className="aside-card"><div className="aside-heading"><CalendarCheck size={19} /><b>Upcoming seasons</b></div>{seasons.length ? seasons.map((season) => <div className="season-mini" key={season.id}><b>{localized(season, "name")}</b><span>{dateLabel(season.starts_on)} – {dateLabel(season.ends_on)}</span><small>{season.remaining_places} places left</small></div>) : <p className="muted">No upcoming season is currently open.</p>}<button className="btn btn-primary full-btn" onClick={onApply}>Apply now <ArrowRight size={16} /></button></div><div className="aside-help"><CircleHelp size={19} /><div><b>Need help choosing?</b><span>Our team can help you find the right level.</span></div></div></aside>
+      <aside className="detail-aside"><div className="aside-card"><div className="aside-heading"><CalendarCheck size={19} /><b>Active & upcoming seasons</b></div><PublicSeasons seasons={seasons} /><button className="btn btn-primary full-btn" disabled={!canApply} onClick={onApply}>Apply now <ArrowRight size={16} /></button></div><div className="aside-help"><CircleHelp size={19} /><div><b>Need help choosing?</b><span>Our team can help you find the right level.</span></div></div></aside>
     </div>
   </div></main>;
 }
 
-function StudentPortal({ profile, enrollments, payments, wishlist, formations, onOpen, onBrowse, onRemove }: {
+function StudentPortal({ profile, enrollments, payments, wishlist, formations, programs, onOpen, onOpenProgram, onBrowse, onRemove }: {
   profile: StudentProfile | null; enrollments: Enrollment[]; payments: Payment[]; wishlist: WishlistEntry[]; formations: Formation[];
   onOpen: (formation: Formation) => void; onBrowse: () => void; onRemove: (entry: WishlistEntry) => void;
+  programs: Program[]; onOpenProgram: (program: Program) => void;
 }) {
   const [tab, setTab] = useState("My applications");
   const name = profile?.full_name || profile?.username || "learner";
@@ -887,15 +968,17 @@ function StudentPortal({ profile, enrollments, payments, wishlist, formations, o
       <div><span className="stat-icon orange"><ChartNoAxesCombined /></span><small>BALANCE</small><b>{money(balance)}</b></div>
     </div>
     <div className="portal-content">
-      <div className="portal-tabs">{["My applications", "Saved courses", "Payments"].map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</div>
+      <div className="portal-tabs">{["My applications", "My interests", "Payments"].map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</div>
       {tab === "My applications" && <div className="application-list">{enrollments.length ? enrollments.map((item) => {
-        const formation = formations.find((entry) => entry.title === item.target_title);
-        return <div className="application-row" key={item.id}>{formation?.image ? <img src={mediaUrl(formation.image)} alt="" /> : <div className="image-fallback" style={{ width: 66, height: 55, borderRadius: 7 }}><BookOpen size={16} /></div>}<div className="application-info"><b>{localized(item, "target_title")}</b><span>{localized(item, "season_name")}</span><small>Applied {dateTimeLabel(item.applied_at)} · paid {money(item.amount_paid)}</small></div><span className={`status-badge ${statusClass(item.status)}`}>{STATUS_LABELS[item.status]}</span>{formation && <button className="icon-btn" onClick={() => onOpen(formation)}><ArrowUpRight size={17} /></button>}</div>;
+        const formation = formations.find((entry) => entry.id === item.formation_id);
+        const program = programs.find(entry => entry.id === item.program_id);
+        return <div className="application-row" key={item.id}>{formation?.image ? <img src={mediaUrl(formation.image)} alt="" /> : <div className="image-fallback" style={{ width: 66, height: 55, borderRadius: 7 }}><BookOpen size={16} /></div>}<div className="application-info"><b>{localized(item, "target_title")}</b><span>{localized(item, "season_name")}</span><small>Applied {dateTimeLabel(item.applied_at)} · paid {money(item.amount_paid)}</small>{item.program_id && <div className="application-courses"><small>Included courses</small><ul>{item.courses?.map(course => <li key={course.id}><a href={formationShareHref(course.slug)}>{localized(course, "title")}</a></li>)}</ul></div>}</div><span className={`status-badge ${statusClass(item.status)}`}>{STATUS_LABELS[item.status]}</span>{formation && <button className="icon-btn" onClick={() => onOpen(formation)} aria-label="View course"><ArrowUpRight size={17} /></button>}{program && <button className="icon-btn" onClick={() => onOpenProgram(program)} aria-label="View program"><ArrowUpRight size={17} /></button>}</div>;
       }) : <EmptyState title="Your learning journey starts here" body="Explore our courses and apply for the one that interests you." action={onBrowse} />}</div>}
-      {tab === "Saved courses" && <div className="saved-grid">{wishlist.length ? wishlist.map((item) => {
+      {tab === "My interests" && <div className="saved-grid">{wishlist.length ? wishlist.map((item) => {
         const formation = formations.find((entry) => entry.id === item.formation);
-        return <div className="saved-item" key={item.id}>{formation?.image ? <img src={mediaUrl(formation.image)} alt="" /> : <div className="image-fallback" style={{ width: 65, height: 55 }}><BookOpen size={16} /></div>}<div><b>{localized(item, "formation_title")}</b><small>Saved {dateTimeLabel(item.created_at)}</small>{formation && <button onClick={() => onOpen(formation)}>View course <ArrowRight size={14} /></button>}</div><button className="icon-btn" onClick={() => onRemove(item)}><X size={16} /></button></div>;
-      }) : <EmptyState title="Nothing saved yet" body="Save courses you’re interested in and find them here." action={onBrowse} />}</div>}
+        const program = programs.find(entry => entry.id === item.program);
+        return <div className="saved-item" key={item.id}>{formation?.image || program?.image ? <img src={mediaUrl(formation?.image || program?.image)} alt="" /> : <div className="image-fallback" style={{ width: 65, height: 55 }}><BookOpen size={16} /></div>}<div><b>{localized(item, item.program ? "program_title" : "formation_title")}</b><small>{item.program ? "Program" : "Course"} · Interested since {dateTimeLabel(item.created_at)}</small>{formation && <button onClick={() => onOpen(formation)}>View course <ArrowRight size={14} /></button>}{program && <button onClick={() => onOpenProgram(program)}>View program <ArrowRight size={14} /></button>}</div><button className="icon-btn" onClick={() => onRemove(item)} aria-label="Remove interest"><X size={16} /></button></div>;
+      }) : <EmptyState title="No interests yet" body="Mark the courses and programs you’re interested in and find them here." action={onBrowse} />}</div>}
       {tab === "Payments" && <div className="table-scroll">{payments.length ? <table><thead><tr><th>SEASON</th><th>AMOUNT</th><th>TYPE</th><th>METHOD</th><th>RECEIVED</th></tr></thead><tbody>{payments.map((payment) => <tr key={payment.id}><td><b>{localized(payment.enrollment_summary, "season") || "Payment"}</b></td><td>{money(payment.amount)}</td><td>{STATUS_LABELS[payment.kind] || payment.kind}</td><td>{payment.method.replace(/_/g, " ")}</td><td>{dateTimeLabel(payment.received_at)}</td></tr>)}</tbody></table> : <EmptyState title="No payments yet" body="Payments recorded by the school will appear here." action={onBrowse} />}</div>}
     </div>
   </main>;
@@ -1311,9 +1394,21 @@ function AuthModal({ mode, busy, onClose, onLogin, onRegister, onSwitch }: { mod
   return <ModalFrame title={mode === "login" ? "Welcome back" : "Start your learning journey"} onClose={onClose}><p className="modal-intro">{mode === "login" ? "Sign in with the username and password for your account." : "Create one account as a client, student, or both. Our team reviews course applications before a place is confirmed."}</p><form onSubmit={submit} className="modal-form">{mode === "register" && <><div className="form-two"><label>First name<input required value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label><label>Last name<input required value={form.last_name} onChange={(event) => update("last_name", event.target.value)} /></label></div><label>Email address<input type="email" required value={form.email} onChange={(event) => update("email", event.target.value)} /></label><label>Phone number<input required value={form.phone_number} onChange={(event) => update("phone_number", event.target.value)} placeholder="+213 ..." /></label><label>Parent / guardian phone <span className="optional">optional unless minor</span><input value={form.guardian_phone} onChange={(event) => update("guardian_phone", event.target.value)} placeholder="Father or guardian phone" /></label><label className="modal-check"><input type="checkbox" checked={form.is_minor === "true"} onChange={(event) => update("is_minor", event.target.checked ? "true" : "")} /><span>I am a minor (under 18)</span></label><label>Address<input required value={form.address_line} onChange={(event) => update("address_line", event.target.value)} placeholder="Street, building, details" /></label><div className="form-two"><label>City<input required value={form.city} onChange={(event) => update("city", event.target.value)} /></label><label>Wilaya<input required value={form.wilaya} onChange={(event) => update("wilaya", event.target.value)} /></label></div><label>Postal code <span className="optional">optional</span><input value={form.postal_code} onChange={(event) => update("postal_code", event.target.value)} /></label><label>Account role<select value={form.account_type} onChange={(event) => update("account_type", event.target.value)}><option value="BOTH">Client + student</option><option value="CLIENT">Client only</option><option value="STUDENT">Student only</option></select></label></>}<label>Username<input required value={form.username} onChange={(event) => update("username", event.target.value)} autoComplete="username" /></label><label>Password<input type="password" required minLength={8} value={form.password} onChange={(event) => update("password", event.target.value)} /></label><button className="btn btn-primary full-btn" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"} <ArrowRight size={16} /></button></form><div className="modal-switch">{mode === "login" ? "New to Learn Me?" : "Already have an account?"} <button onClick={onSwitch}>{mode === "login" ? "Create an account" : "Log in"}</button></div></ModalFrame>;
 }
 
-function ApplyModal({ formation, seasons, busy, needsAccount, onClose, onApply, onLogin }: { formation: Formation; seasons: Season[]; busy: boolean; needsAccount: boolean; onClose: () => void; onApply: (seasonId: number) => void; onLogin: () => void }) {
+function ApplyModal({ target, isProgram, seasons, busy, needsAccount, onClose, onApply, onLogin }: { target: Formation | Program; isProgram: boolean; seasons: Season[]; busy: boolean; needsAccount: boolean; onClose: () => void; onApply: (seasonId: number) => void; onLogin: () => void }) {
   const [seasonId, setSeasonId] = useState(seasons[0] ? String(seasons[0].id) : "");
-  return <ModalFrame title="Apply for this course" onClose={onClose}><p className="modal-intro">Choose the season you want to join. The school will contact you before your place is confirmed.</p><div className="apply-summary">{formation.image && <img src={mediaUrl(formation.image)} alt="" />}<div><b>{localized(formation, "title")}</b><span>{formation.duration_hours} hours · {money(formation.price)}</span></div></div><form className="modal-form" onSubmit={(event) => { event.preventDefault(); if (seasonId) onApply(Number(seasonId)); }}><label>Available season<SelectMenu label="Available season" value={seasonId} placeholder="Choose a season" onChange={setSeasonId} options={seasons.map((season) => ({ value: String(season.id), label: `${localized(season, "name")} · ${dateLabel(season.starts_on)} · ${season.remaining_places} places left` }))} /></label>{seasons.find((season) => String(season.id) === seasonId) && Number(seasons.find((season) => String(season.id) === seasonId)?.effective_entrance_fee) > 0 && <p className="inline-note">Entrance fee {money(seasons.find((season) => String(season.id) === seasonId)?.effective_entrance_fee || 0)} holds the place. You can pay that first and the rest later, or pay the full price.</p>}{!seasons.length && <p className="inline-note">No open season is available right now.</p>}{needsAccount && <p className="inline-note">You’ll need a student account before submitting. <button type="button" className="text-btn" onClick={onLogin}>Log in</button></p>}<button className="btn btn-primary full-btn" disabled={busy || !seasonId}>Submit application <ArrowRight size={16} /></button></form></ModalFrame>;
+  const season = seasons.find(item => String(item.id) === seasonId);
+  return <ModalFrame title={isProgram ? "Apply for this program" : "Apply for this course"} onClose={onClose}>
+    <p className="modal-intro">Choose the season you want to join. The school will contact you before your place is confirmed.</p>
+    <div className="apply-summary">{target.image && <img src={mediaUrl(target.image)} alt="" />}<div><b>{localized(target, "title")}</b><span>{money(season?.effective_price || target.price)}</span></div></div>
+    {isProgram && <div className="program-application-courses"><p>Your application includes all these courses:</p><ul>{(target as Program).formations.map(course => <li key={course.id}>{localized(course, "title")}</li>)}</ul></div>}
+    <form className="modal-form" onSubmit={event => { event.preventDefault(); if (seasonId) onApply(Number(seasonId)); }}>
+      <label>Available season<SelectMenu label="Available season" value={seasonId} placeholder="Choose a season" onChange={setSeasonId} options={seasons.map(item => ({ value: String(item.id), label: `${localized(item, "name")} · ${dateLabel(item.starts_on)} · ${item.remaining_places} places left` }))} /></label>
+      {Number(season?.effective_entrance_fee) > 0 && <p className="inline-note">Entrance fee {money(season?.effective_entrance_fee)} holds the place. You can pay that first and the rest later, or pay the full price.</p>}
+      {!seasons.length && <p className="inline-note">No new application is available. Seasons may be full, already applied to, or not yet open.</p>}
+      {needsAccount && <p className="inline-note">You’ll need a student account before submitting. <button type="button" className="text-btn" onClick={onLogin}>Log in</button></p>}
+      <button className="btn btn-primary full-btn" disabled={busy || !seasonId}>Submit application <ArrowRight size={16} /></button>
+    </form>
+  </ModalFrame>;
 }
 
 function FormationEditor({ item, categories, tags, busy, onClose, onSave }: { item?: Formation; categories: Category[]; tags: Tag[]; busy: boolean; onClose: () => void; onSave: (payload: FormData) => Promise<boolean> }) {
@@ -1363,12 +1458,42 @@ function FormationEditor({ item, categories, tags, busy, onClose, onSave }: { it
   return <ModalFrame title={item ? "Edit course" : "Add a course"} wide onClose={onClose}><form className="modal-form" onSubmit={submit}><p className="inline-note">Fill in English and Arabic so this item appears correctly in both languages.</p><div className="form-two"><label>Title<input required value={form.title} onChange={(event) => { change("title", event.target.value); if (!item) change("slug", slugify(event.target.value)); }} /></label><label>URL slug<input required value={form.slug} onChange={(event) => change("slug", event.target.value)} /></label></div><label dir="rtl">Arabic title (optional)<input value={form.title_ar} onChange={(event) => change("title_ar", event.target.value)} placeholder="العنوان بالعربية" /></label><label>Short description<input maxLength={300} value={form.short_description} onChange={(event) => change("short_description", event.target.value)} /></label><label dir="rtl">Arabic short description (optional)<input maxLength={300} value={form.short_description_ar} onChange={(event) => change("short_description_ar", event.target.value)} placeholder="وصف مختصر بالعربية" /></label><label>Full description<textarea required value={form.description} onChange={(event) => change("description", event.target.value)} /></label><label dir="rtl">Arabic full description (optional)<textarea value={form.description_ar} onChange={(event) => change("description_ar", event.target.value)} placeholder="الوصف الكامل بالعربية" /></label><div className="form-two"><label>Video URL<input type="url" value={form.video_url} onChange={(event) => change("video_url", event.target.value)} placeholder="https://youtube.com/..." /></label><label>Image<input type="file" accept="image/*" onChange={(event) => setImage(event.target.files?.[0] || null)} /></label></div><div className="form-three"><label>Level<SelectMenu label="Course level" value={form.level} onChange={(value) => change("level", value)} options={LEVELS.filter((level) => level.value).map((level) => ({ value: level.value, label: level.label }))} /></label><label>Mode<SelectMenu label="Delivery mode" value={form.delivery_mode} onChange={(value) => change("delivery_mode", value)} options={DELIVERY_MODES.map((mode) => ({ value: mode.value, label: mode.label }))} /></label><label>Hours<input type="number" min={1} required value={form.duration_hours} onChange={(event) => change("duration_hours", event.target.value)} /></label></div><div className="form-three"><label>Weeks<input type="number" min={1} value={form.duration_weeks} onChange={(event) => change("duration_weeks", event.target.value)} /></label><label>Price (DA)<input type="number" min={0} step="0.01" required value={form.price} onChange={(event) => change("price", event.target.value)} /></label><label>Entrance fee (DA)<input type="number" min={0} step="0.01" required value={form.entrance_fee} onChange={(event) => change("entrance_fee", event.target.value)} /></label></div><p className="inline-note">The entrance fee holds the place. A student can pay it first and the rest later, or pay the full price at once.</p><label className="check-row"><input type="checkbox" checked={form.is_published} onChange={(event) => change("is_published", event.target.checked)} /> Publish in the public catalogue</label><div className="choice-group"><span>Categories</span><MultiSelectMenu label="Course categories" values={categoryIds.map(String)} onChange={(values) => setCategoryIds(values.map(Number))} options={categories.map((category) => ({ value: String(category.id), label: localized(category, "name") }))} placeholder="Choose categories" /></div><div className="choice-group"><span>Tags</span><MultiSelectMenu label="Course tags" values={tagIds.map(String)} onChange={(values) => setTagIds(values.map(Number))} options={tags.map((tag) => ({ value: String(tag.id), label: localized(tag, "name") }))} placeholder="Choose tags" /></div><div className="choice-group"><span>Store component kit</span><p className="inline-note">Link the products students need for this course. Workers use this list to prepare every season and class.</p><div className="kit-picker"><SelectMenu label="Store product" value={kitProduct} placeholder={products.length ? "Choose a product" : "No store products available"} onChange={setKitProduct} options={products.map((product) => ({ value: String(product.id), label: `${localized(product, "name")} · ${product.reference} · ${money(product.price)}` }))} /><input type="number" min={1} value={kitQuantity} onChange={(event) => setKitQuantity(event.target.value)} aria-label="Quantity per student" /><label className="check-row"><input type="checkbox" checked={kitOptional} onChange={(event) => setKitOptional(event.target.checked)} /> Optional</label><button type="button" className="outline-btn" onClick={addKitRow} disabled={!kitProduct}>Add</button></div>{kit.length ? <div className="kit-list">{kit.map((row) => <div className="kit-row" key={row.product_id}><div><b>{productName(row.product_id)}</b><span>{productRef(row.product_id)} · {row.quantity} per student{row.is_optional ? " · optional" : ""}</span></div><input value={row.note} placeholder="Note" aria-label={`Note for ${productName(row.product_id)}`} onChange={(event) => setKit((current) => current.map((entry) => entry.product_id === row.product_id ? { ...entry, note: event.target.value } : entry))} /><input dir="rtl" value={row.note_ar} placeholder="ملاحظة" aria-label={`Arabic note for ${productName(row.product_id)}`} onChange={(event) => setKit((current) => current.map((entry) => entry.product_id === row.product_id ? { ...entry, note_ar: event.target.value } : entry))} /><input type="number" min={1} value={row.quantity} aria-label={`Quantity for ${productName(row.product_id)}`} onChange={(event) => setKit((current) => current.map((entry) => entry.product_id === row.product_id ? { ...entry, quantity: Math.max(1, Number(event.target.value) || 1) } : entry))} /><label className="check-row"><input type="checkbox" checked={row.is_optional} onChange={(event) => setKit((current) => current.map((entry) => entry.product_id === row.product_id ? { ...entry, is_optional: event.target.checked } : entry))} /> Optional</label><button type="button" className="icon-btn" onClick={() => setKit((current) => current.filter((entry) => entry.product_id !== row.product_id))} aria-label="Remove component"><X size={15} /></button></div>)}</div> : <p className="muted">No store products linked yet. Students will not see a kit for this course.</p>}</div><div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : item ? "Save changes" : "Add course"}</button></div></form></ModalFrame>;
 }
 
-function ProgramEditor({ item, formations, busy, onClose, onSave }: { item?: Program; formations: Formation[]; busy: boolean; onClose: () => void; onSave: (payload: FormData) => Promise<boolean> }) {
-  const [form, setForm] = useState({ title: item?.title || "", title_ar: item?.title_ar || "", slug: item?.slug || "", description: item?.description || "", description_ar: item?.description_ar || "", price: item?.price || "0", entrance_fee: item?.entrance_fee || "0", is_published: item?.is_published || false });
+function ProgramEditor({ item, formations, categories, busy, onClose, onSave }: { item?: Program; formations: Formation[]; categories: Category[]; busy: boolean; onClose: () => void; onSave: (payload: FormData) => Promise<boolean> }) {
+  const [form, setForm] = useState({ title: item?.title || "", title_ar: item?.title_ar || "", slug: item?.slug || "", summary: item?.summary || "", summary_ar: item?.summary_ar || "", description: item?.description || "", description_ar: item?.description_ar || "", price: item?.price || "0", entrance_fee: item?.entrance_fee || "0", is_published: item?.is_published || false });
+  const [categoryIds, setCategoryIds] = useState<string[]>(item?.categories.map(category => String(category.id)) || []);
   const [formationIds, setFormationIds] = useState<number[]>(item?.formations.map((entry) => entry.id) || []);
   const [image, setImage] = useState<File | null>(null);
-  const submit = async (event: FormEvent) => { event.preventDefault(); const data = new FormData(); Object.entries(form).forEach(([key, value]) => data.append(key, String(value))); if (image) data.append("image", image); formationIds.forEach((id) => data.append("formation_ids", String(id))); await onSave(data); };
-  return <ModalFrame title={item ? "Edit program" : "Add a program"} wide onClose={onClose}><form className="modal-form" onSubmit={submit}><p className="inline-note">Fill in English and Arabic so this item appears correctly in both languages.</p><div className="form-two"><label>Program title<input required value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value, slug: item ? current.slug : slugify(event.target.value) }))} /></label><label>URL slug<input required value={form.slug} onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value }))} /></label></div><label dir="rtl">Arabic program title (optional)<input value={form.title_ar} onChange={(event) => setForm((current) => ({ ...current, title_ar: event.target.value }))} placeholder="عنوان البرنامج بالعربية" /></label><label>Description<textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} /></label><label dir="rtl">Arabic description (optional)<textarea value={form.description_ar} onChange={(event) => setForm((current) => ({ ...current, description_ar: event.target.value }))} placeholder="وصف البرنامج بالعربية" /></label><div className="form-two"><label>Program price (DA)<input type="number" min={0} step="0.01" required value={form.price} onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))} /></label><label>Entrance fee (DA)<input type="number" min={0} step="0.01" required value={form.entrance_fee} onChange={(event) => setForm((current) => ({ ...current, entrance_fee: event.target.value }))} /></label><label>Image<input type="file" accept="image/*" onChange={(event) => setImage(event.target.files?.[0] || null)} /></label></div><div className="choice-group"><span>Formations, in display order</span><div className="choice-list vertical">{formations.map((formation) => <label key={formation.id}><input type="checkbox" checked={formationIds.includes(formation.id)} onChange={(event) => setFormationIds((current) => event.target.checked ? [...current, formation.id] : current.filter((id) => id !== formation.id))} />{localized(formation, "title")}</label>)}</div></div><label className="check-row"><input type="checkbox" checked={form.is_published} onChange={(event) => setForm((current) => ({ ...current, is_published: event.target.checked }))} /> Publish this program</label><div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : item ? "Save changes" : "Add program"}</button></div></form></ModalFrame>;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const data = new FormData();
+    Object.entries(form).forEach(([key, value]) => data.append(key, String(value)));
+    if (image) data.append("image", image);
+    data.append("formation_ids", JSON.stringify(formationIds));
+    data.append("category_ids", JSON.stringify(categoryIds));
+    await onSave(data);
+  };
+  return <ModalFrame title={item ? "Edit program" : "Add a program"} wide onClose={onClose}>
+    <form className="modal-form" onSubmit={submit}>
+      <div className="form-two">
+        <label>Program title<input required value={form.title} onChange={event => setForm(current => ({ ...current, title: event.target.value, slug: item ? current.slug : slugify(event.target.value) }))} /></label>
+        <label>URL slug<input required value={form.slug} onChange={event => setForm(current => ({ ...current, slug: event.target.value }))} /></label>
+      </div>
+      <label dir="rtl">Arabic program title (optional)<input value={form.title_ar} onChange={event => setForm(current => ({ ...current, title_ar: event.target.value }))} /></label>
+      <label>Summary<textarea maxLength={300} rows={2} value={form.summary} onChange={event => setForm(current => ({ ...current, summary: event.target.value }))} placeholder="Short summary shown on program cards" /></label>
+      <label dir="rtl">Arabic summary (optional)<textarea maxLength={300} rows={2} value={form.summary_ar} onChange={event => setForm(current => ({ ...current, summary_ar: event.target.value }))} /></label>
+      <label>Full description<textarea value={form.description} onChange={event => setForm(current => ({ ...current, description: event.target.value }))} /></label>
+      <label dir="rtl">Arabic full description (optional)<textarea value={form.description_ar} onChange={event => setForm(current => ({ ...current, description_ar: event.target.value }))} /></label>
+      <label>Categories<MultiSelectMenu label="Program categories" values={categoryIds} onChange={setCategoryIds} options={categories.map(category => ({ value: String(category.id), label: localized(category, "name") }))} placeholder="Choose categories" /></label>
+      <div className="form-two">
+        <label>Program price (DA)<input type="number" min={0} step="0.01" required value={form.price} onChange={event => setForm(current => ({ ...current, price: event.target.value }))} /></label>
+        <label>Entrance fee (DA)<input type="number" min={0} step="0.01" required value={form.entrance_fee} onChange={event => setForm(current => ({ ...current, entrance_fee: event.target.value }))} /></label>
+        <label>Image<input type="file" accept="image/*" onChange={event => setImage(event.target.files?.[0] || null)} /></label>
+      </div>
+      <div className="choice-group"><span>Courses, in display order</span><div className="choice-list vertical">{formations.map(formation => <label key={formation.id}><input type="checkbox" checked={formationIds.includes(formation.id)} onChange={event => setFormationIds(current => event.target.checked ? [...current, formation.id] : current.filter(id => id !== formation.id))} />{localized(formation, "title")}</label>)}</div></div>
+      <label className="check-row"><input type="checkbox" checked={form.is_published} onChange={event => setForm(current => ({ ...current, is_published: event.target.checked }))} /> Publish this program</label>
+      <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : item ? "Save changes" : "Add program"}</button></div>
+    </form>
+  </ModalFrame>;
 }
 
 function SeasonEditor({ item, formations, programs, busy, onClose, onSave }: { item?: Season; formations: Formation[]; programs: Program[]; busy: boolean; onClose: () => void; onSave: (payload: Record<string, unknown>) => Promise<boolean> }) {

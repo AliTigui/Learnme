@@ -39,6 +39,9 @@ class Program(models.Model):
     title = models.CharField(max_length=200)
     title_ar = models.CharField(max_length=200, blank=True, verbose_name="Arabic title")
     slug = models.SlugField(max_length=220, unique=True)
+    summary = models.CharField(max_length=300, blank=True)
+    summary_ar = models.CharField(max_length=300, blank=True, verbose_name="Arabic summary")
+    categories = models.ManyToManyField(Category, related_name="programs", blank=True)
     description = models.TextField(blank=True)
     description_ar = models.TextField(blank=True, verbose_name="Arabic description")
     image = models.ImageField(upload_to="formation_programs/", blank=True, null=True)
@@ -232,17 +235,23 @@ class StudentProfile(models.Model):
 
 class WishlistEntry(models.Model):
     student = models.ForeignKey(StudentProfile, on_delete=models.CASCADE, related_name="wishlist_entries")
-    formation = models.ForeignKey(Formation, on_delete=models.CASCADE, related_name="wishlisted_by")
+    formation = models.ForeignKey(Formation, on_delete=models.CASCADE, related_name="wishlisted_by", null=True, blank=True)
+    program = models.ForeignKey(Program, on_delete=models.CASCADE, related_name="interested_students", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
         constraints = [
             models.UniqueConstraint(fields=["student", "formation"], name="unique_student_formation_wishlist"),
+            models.UniqueConstraint(fields=["student", "program"], name="unique_student_program_interest"),
+            models.CheckConstraint(
+                condition=(Q(formation__isnull=False, program__isnull=True) | Q(formation__isnull=True, program__isnull=False)),
+                name="interest_exactly_one_target",
+            ),
         ]
 
     def __str__(self):
-        return f"{self.student} – {self.formation}"
+        return f"{self.student} – {self.formation or self.program}"
 
 
 class Season(models.Model):
@@ -390,6 +399,8 @@ class Enrollment(models.Model):
 
     student = models.ForeignKey(StudentProfile, on_delete=models.PROTECT, related_name="enrollments")
     season = models.ForeignKey(Season, on_delete=models.PROTECT, related_name="enrollments")
+    courses = models.ManyToManyField(Formation, related_name="applications", blank=True,
+                                    help_text="Courses included when this application was submitted.")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.APPLIED)
     price_at_enrollment = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))])
     entrance_fee_at_enrollment = models.DecimalField(

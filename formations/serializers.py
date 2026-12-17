@@ -4,6 +4,7 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers
@@ -186,9 +187,13 @@ class FormationSerializer(serializers.ModelSerializer):
         return attrs
 
     def get_programs(self, obj):
+        programs = obj.programs.all()
+        request = self.context.get("request")
+        if not request or not (request.user.is_staff or request.user.is_superuser):
+            programs = [program for program in programs if program.is_published]
         return [
             {"id": p.id, "title": p.title, "title_ar": p.title_ar, "slug": p.slug}
-            for p in obj.programs.all()
+            for p in programs
         ]
 
     def get_required_products(self, obj):
@@ -240,19 +245,50 @@ class ProgramFormationSummarySerializer(serializers.ModelSerializer):
         fields = ["id", "title", "title_ar", "slug", "duration_hours", "position"]
 
 
+class RelatedListField(serializers.ListField):
+    """Accept normal ID lists or JSON arrays in image-upload forms, including []."""
+
+    def get_value(self, dictionary):
+        value = dictionary.get(self.field_name)
+        if isinstance(value, str) and value.startswith("["):
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError:
+                raise serializers.ValidationError("Enter a valid list of IDs.")
+        return super().get_value(dictionary)
+
+
 class ProgramSerializer(serializers.ModelSerializer):
-    formations = ProgramFormationSummarySerializer(source="formation_links", many=True, read_only=True)
-    formation_ids = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=Formation.objects.all(), write_only=True, required=False
+    formations = serializers.SerializerMethodField()
+    categories = CategorySerializer(many=True, read_only=True)
+    category_ids = RelatedListField(
+        source="categories", child=serializers.PrimaryKeyRelatedField(queryset=Category.objects.all()),
+        write_only=True, required=False
+    )
+    formation_ids = RelatedListField(
+        child=serializers.PrimaryKeyRelatedField(queryset=Formation.objects.all()), write_only=True, required=False
     )
 
     class Meta:
         model = Program
         fields = [
-            "id", "title", "title_ar", "slug", "description", "description_ar", "image", "price",
+            "id", "title", "title_ar", "slug", "summary", "summary_ar", "categories", "category_ids",
+            "description", "description_ar", "image", "price",
             "entrance_fee", "is_published", "formations", "formation_ids", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at", "formations"]
+
+    def get_formations(self, obj):
+        links = obj.formation_links.all()
+        request = self.context.get("request")
+        if not request or not (request.user.is_staff or request.user.is_superuser):
+            links = [link for link in links if link.formation.is_published]
+        return ProgramFormationSummarySerializer(links, many=True).data
+
+    def validate_formation_ids(self, formations):
+        if len({formation.pk for formation in formations}) != len(formations):
+            raise serializers.ValidationError("Each course can only be included once.")
+        return formations
 
     def validate(self, attrs):
         price = attrs.get("price", getattr(self.instance, "price", None))
@@ -270,19 +306,24 @@ class ProgramSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         formations = validated_data.pop("formation_ids", [])
+        categories = validated_data.pop("categories", [])
         with transaction.atomic():
             program = Program.objects.create(**validated_data)
             self._replace_formations(program, formations)
+            program.categories.set(categories)
         return program
 
     def update(self, instance, validated_data):
         formations = validated_data.pop("formation_ids", None)
+        categories = validated_data.pop("categories", None)
         with transaction.atomic():
             for attr, value in validated_data.items():
                 setattr(instance, attr, value)
             instance.save()
             if formations is not None:
                 self._replace_formations(instance, formations)
+            if categories is not None:
+                instance.categories.set(categories)
         return instance
 
 
@@ -364,11 +405,23 @@ class WishlistEntrySerializer(serializers.ModelSerializer):
     formation_title = serializers.CharField(source="formation.title", read_only=True)
     formation_title_ar = serializers.CharField(source="formation.title_ar", read_only=True)
     formation_slug = serializers.CharField(source="formation.slug", read_only=True)
+    program_title = serializers.CharField(source="program.title", read_only=True)
+    program_title_ar = serializers.CharField(source="program.title_ar", read_only=True)
+    program_slug = serializers.CharField(source="program.slug", read_only=True)
 
     class Meta:
         model = WishlistEntry
-        fields = ["id", "formation", "formation_title", "formation_title_ar", "formation_slug", "created_at"]
+        fields = ["id", "formation", "formation_title", "formation_title_ar", "formation_slug",
+                  "program", "program_title", "program_title_ar", "program_slug", "created_at"]
         read_only_fields = ["id", "created_at", "formation_title", "formation_title_ar", "formation_slug"]
+
+    def validate(self, attrs):
+        formation, program = attrs.get("formation"), attrs.get("program")
+        if bool(formation) == bool(program):
+            raise serializers.ValidationError("Choose one course or program.")
+        if not (formation or program).is_published:
+            raise serializers.ValidationError("This course or program is not available.")
+        return attrs
 
 
 class SeasonSerializer(serializers.ModelSerializer):
@@ -407,7 +460,47 @@ class SeasonSerializer(serializers.ModelSerializer):
         return attrs
 
 
+def public_seasons(queryset):
+    return queryset.filter(
+        status__in=[Season.Status.OPEN, Season.Status.STARTED],
+        ends_on__gte=timezone.localdate(),
+    ).filter(
+        Q(formation__is_published=True) | Q(program__is_published=True)
+    ).select_related("formation", "program", "started_by")
+
+
+class FormationDetailSerializer(FormationSerializer):
+    seasons = serializers.SerializerMethodField()
+    components = FormationComponentSerializer(many=True, read_only=True)
+
+    class Meta(FormationSerializer.Meta):
+        fields = FormationSerializer.Meta.fields + ["seasons", "components"]
+
+    def get_seasons(self, obj):
+        return SeasonSerializer(public_seasons(obj.seasons.all()), many=True).data
+
+
+class ProgramDetailSerializer(ProgramSerializer):
+    seasons = serializers.SerializerMethodField()
+
+    class Meta(ProgramSerializer.Meta):
+        fields = ProgramSerializer.Meta.fields + ["seasons"]
+
+    def get_seasons(self, obj):
+        return SeasonSerializer(public_seasons(obj.seasons.all()), many=True).data
+
+
+class ProgramCardSerializer(ProgramSerializer):
+    class Meta(ProgramSerializer.Meta):
+        fields = [field for field in ProgramSerializer.Meta.fields if field not in ("description", "description_ar")]
+
+
 class EnrollmentSerializer(serializers.ModelSerializer):
+    courses = serializers.SerializerMethodField()
+
+    def get_courses(self, obj):
+        return [{"id": course.id, "title": course.title, "title_ar": course.title_ar, "slug": course.slug}
+                for course in obj.courses.all()]
     student_name = serializers.SerializerMethodField()
     student_id = serializers.PrimaryKeyRelatedField(
         source="student", queryset=StudentProfile.objects.select_related("user"), required=False
@@ -431,7 +524,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         model = Enrollment
         fields = [
             "id", "student_id", "student_name", "season", "season_name", "season_name_ar", "season_status",
-            "formation_id", "program_id", "target_title", "target_title_ar", "status",
+            "formation_id", "program_id", "target_title", "target_title_ar", "status", "courses",
             "price_at_enrollment", "entrance_fee_at_enrollment", "entrance_fee_due", "payment_status",
             "amount_paid", "balance_due", "is_fully_paid", "applied_at",
             "updated_at", "internal_notes",
@@ -454,11 +547,20 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         return fields
 
     def validate_season(self, season):
-        if season.status != Season.Status.OPEN:
+        if season.status != Season.Status.OPEN or season.ends_on < timezone.localdate():
             raise serializers.ValidationError("Applications are not open for this season.")
+        request = self.context.get("request")
+        if request and not (request.user.is_staff or request.user.is_superuser):
+            target = season.formation if season.formation_id else season.program
+            if not target.is_published:
+                raise serializers.ValidationError("This course or program is not available.")
+            if season.program_id and (
+                not season.program.formations.exists() or season.program.formations.filter(is_published=False).exists()
+            ):
+                raise serializers.ValidationError("The program courses are not yet available for applications.")
         active_statuses = [
             Enrollment.Status.APPLIED, Enrollment.Status.CONTACTED, Enrollment.Status.SELECTED,
-            Enrollment.Status.PAYMENT_PENDING, Enrollment.Status.CONFIRMED, Enrollment.Status.IN_PROGRESS,
+            Enrollment.Status.PAYMENT_PENDING, Enrollment.Status.ENTRANCE_PAID, Enrollment.Status.CONFIRMED, Enrollment.Status.IN_PROGRESS,
         ]
         existing_count = season.enrollments.filter(status__in=active_statuses).count()
         if existing_count >= season.capacity and not self.instance:

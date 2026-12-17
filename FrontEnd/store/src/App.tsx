@@ -187,6 +187,10 @@ function App() {
   const [notice, setNotice] = useState('')
   const [productEditor, setProductEditor] = useState<Product | null>(null)
   const [productFocus, setProductFocus] = useState<Product | null>(null)
+  const [productDetailId, setProductDetailId] = useState<number | null>(productIdFromPath)
+  const [productDetailLoading, setProductDetailLoading] = useState(false)
+  const [productDetailError, setProductDetailError] = useState('')
+  const [productDetailAttempt, setProductDetailAttempt] = useState(0)
   const productPushed = useRef(false)
   const posPrefillRef = useRef<Array<{ id: number; quantity: number }> | null>(null)
   const [newWishlistName, setNewWishlistName] = useState('')
@@ -452,24 +456,31 @@ function App() {
   }, [products, role])
 
   useEffect(() => {
-    let active = true
-    const load = (productId: number | null) => {
-      if (!productId) { setProductFocus(null); return }
-      api<Product>(paths.store(`/products/${productId}/`))
-        .then((product) => { if (active) setProductFocus(product) })
-        .catch((caught) => { if (active) setError(getError(caught)) })
+    const handlePop = () => {
+      setProductFocus(null)
+      setProductDetailId(productIdFromPath())
     }
-    load(productIdFromPath())
-    const handlePop = () => load(productIdFromPath())
     window.addEventListener('popstate', handlePop)
-    return () => {
-      active = false
-      window.removeEventListener('popstate', handlePop)
-    }
+    return () => window.removeEventListener('popstate', handlePop)
   }, [])
+
+  useEffect(() => {
+    if (!productDetailId) return
+    let active = true
+    setProductDetailLoading(true)
+    setProductDetailError('')
+    api<Product>(paths.store(`/products/${productDetailId}/`))
+      .then((product) => { if (active) setProductFocus(product) })
+      .catch((caught) => { if (active) setProductDetailError(getError(caught)) })
+      .finally(() => { if (active) setProductDetailLoading(false) })
+    return () => { active = false }
+  }, [productDetailId, productDetailAttempt])
 
   function openProduct(product: Product) {
     setProductFocus(product)
+    setProductDetailLoading(true)
+    setProductDetailError('')
+    setProductDetailId(product.id)
     const path = `/store/product/${product.id}/`
     if (window.location.pathname !== path) {
       window.history.pushState({ product: product.id }, '', path)
@@ -486,6 +497,7 @@ function App() {
       window.history.replaceState(null, '', '/store/')
     }
     setProductFocus(null)
+    setProductDetailId(null)
   }
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
@@ -1012,6 +1024,7 @@ function App() {
         <div className="product-card-body">
           <div className="product-reference">{product.reference}</div>
           <h3><a className="product-title-button" href={`/store/product/${product.id}/`} onClick={(event) => { event.preventDefault(); openProduct(product) }}>{localized(product, 'name', lang)}</a></h3>
+          {localized(product, 'summary', lang) && <p className="product-card-summary">{localized(product, 'summary', lang)}</p>}
           <div className="product-meta">
             <span>{categoryLabel || localized(product, 'subblock_name', lang) || localized(product, 'block_name', lang) || 'Electronics'}</span>
             <span className={product.quantity > 0 ? 'stock-available' : 'stock-empty'}>{product.quantity > 0 ? 'In stock' : 'Unavailable'}</span>
@@ -1393,7 +1406,10 @@ function App() {
               <strong className="product-detail-price">{money(product.price)}</strong>
               <div className="product-detail-description">
                 <h2>About this product</h2>
-                <p>{localized(product, 'description', lang) || 'Contact the Learn Me team for more details about this product.'}</p>
+                {localized(product, 'summary', lang) && <p className="product-detail-summary">{localized(product, 'summary', lang)}</p>}
+                {productDetailLoading ? <p role="status">Loading product details…</p> : productDetailError ? (
+                  <div role="alert"><p>{productDetailError}</p><button className="button button-secondary" type="button" onClick={() => setProductDetailAttempt(attempt => attempt + 1)}>Retry</button></div>
+                ) : <p className="product-full-description">{localized(product, 'description', lang) || (!localized(product, 'summary', lang) ? 'Contact the Learn Me team for more details about this product.' : '')}</p>}
               </div>
               <dl className="product-focus-facts">
                 <div><dt>Reference</dt><dd>{product.reference}</dd></div>
@@ -1411,6 +1427,7 @@ function App() {
           </section>
         </main>
         <SiteFooter lang={lang} />
+        {authOpen && AuthDialog()}
       </div>
     )
   }
@@ -1422,7 +1439,7 @@ function App() {
 
     return (
       <div className="store-app-shell" data-lang={lang} id="top">
-        <SiteHeader current="store" lang={lang} onLanguage={setLanguage} />
+        <SiteHeader current="store" lang={lang} onLanguage={setLanguage} staff={role === 'staff'} onLogin={() => { setAuthMode('login'); setAuthOpen(true) }} actions={role === 'customer' && <a className="lm-header-action" href="/store/?account=cart">{translate('Cart', lang)} ({cart?.item_count ?? 0})</a>} />
         <main className="public-store-main public-wishlist-page" id="main-content">
           <div className="public-wishlist-card">
             <div className="public-wishlist-hero">
@@ -1494,11 +1511,23 @@ function App() {
           </div>
         </main>
         <SiteFooter lang={lang} />
+        {authOpen && AuthDialog()}
       </div>
     )
   }
 
   if (productFocus && productIdFromPath()) return PublicProductPage(productFocus)
+  if (productDetailId && productIdFromPath()) return (
+    <div className="store-app-shell" data-lang={lang}>
+      <SiteHeader current="store" lang={lang} onLanguage={setLanguage} staff={role === 'staff'} onLogin={() => { setAuthMode('login'); setAuthOpen(true) }} actions={role === 'customer' && <a className="lm-header-action" href="/store/?account=cart">{translate('Cart', lang)} ({cart?.item_count ?? 0})</a>} />
+      <main className="public-store-main product-detail-page" id="main-content">
+        {productDetailError ? <div role="alert"><p>{productDetailError}</p><button className="button button-secondary" type="button" onClick={() => setProductDetailAttempt(attempt => attempt + 1)}>Retry</button></div> : <p role="status">Loading product details…</p>}
+        <button className="button button-secondary" type="button" onClick={closeProduct}>← Back to store</button>
+      </main>
+      <SiteFooter lang={lang} />
+      {authOpen && AuthDialog()}
+    </div>
+  )
 
   if (wishlistToken) return PublicWishlistPage()
 

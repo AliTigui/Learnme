@@ -200,7 +200,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = [
-            "id", "name", "name_ar", "reference", "image", "description", "description_ar",
+            "id", "name", "name_ar", "reference", "image", "summary", "summary_ar",
             "quantity", "coordinate", "in_stock", "price", "subblock", "subblock_name", "subblock_name_ar",
             "block_name", "block_name_ar", "category", "category_name", "category_name_ar",
             "subcategory", "subcategory_name", "subcategory_name_ar", "units_sold",
@@ -214,6 +214,12 @@ class PublicProductSerializer(serializers.ModelSerializer):
         return getattr(obj, "units_sold", None)
 
 
+class PublicProductDetailSerializer(PublicProductSerializer):
+    class Meta(PublicProductSerializer.Meta):
+        fields = PublicProductSerializer.Meta.fields + ["description", "description_ar"]
+        read_only_fields = fields
+
+
 class StaffProductSerializer(serializers.ModelSerializer):
     subblock_name = serializers.CharField(source="subblock.name", read_only=True)
     subblock_name_ar = serializers.CharField(source="subblock.name_ar", read_only=True)
@@ -224,7 +230,7 @@ class StaffProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = [
-            "id", "name", "name_ar", "reference", "image", "description", "description_ar",
+            "id", "name", "name_ar", "reference", "image", "summary", "summary_ar", "description", "description_ar",
             "quantity", "coordinate", "price", "purchase_price", "subblock", "subblock_name", "subblock_name_ar",
             "block_name", "block_name_ar", "price_change_reason",
         ]
@@ -244,6 +250,14 @@ class StaffProductSerializer(serializers.ModelSerializer):
         # This is an audit-only form field, not a Product model field.
         validated_data.pop("price_change_reason", None)
         return super().update(instance, validated_data)
+
+
+class StaffProductSummarySerializer(StaffProductSerializer):
+    class Meta(StaffProductSerializer.Meta):
+        fields = [
+            field for field in StaffProductSerializer.Meta.fields
+            if field not in ("description", "description_ar")
+        ]
 
 
 class WishlistItemSerializer(serializers.ModelSerializer):

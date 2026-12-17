@@ -98,7 +98,7 @@ export default function Locations({ blocks, subblocks, refresh }: Props) {
               <div className="manager-list">
                 {blocks.map((block) => (
                   <div key={block.id} className={`manager-row ${selectedBlockId === block.id ? "active" : ""}`}>
-                    <button type="button" className="manager-select" onClick={() => { setSelectedBlockId(block.id === selectedBlockId ? null : block.id); resetForm(); }}>
+                    <button type="button" className="manager-select" aria-expanded={selectedBlockId === block.id} aria-controls="manager-subblocks" onClick={() => { setSelectedBlockId(block.id === selectedBlockId ? null : block.id); resetForm(); }}>
                       <strong>{localized(block, "name")}</strong>
                       <small>{block.subblock_count} subblock{block.subblock_count === 1 ? "" : "s"}</small>
                     </button>
@@ -111,7 +111,7 @@ export default function Locations({ blocks, subblocks, refresh }: Props) {
                 {!blocks.length && <p className="muted">No blocks yet.</p>}
               </div>
             </div>
-            <div className="manager-pane">
+            <div className="manager-pane" id="manager-subblocks">
               <div className="manager-pane-head">
                 <h3>{selectedBlock ? `Subblocks · ${localized(selectedBlock, "name")}` : "Subblocks"}</h3>
                 <button type="button" className="button button-primary button-small" disabled={!selectedBlock} onClick={() => selectedBlock && openAddSubblock(selectedBlock.id)}>+ Add subblock</button>

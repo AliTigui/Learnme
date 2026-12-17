@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .models import Attendance, Category, ClassSession, Enrollment, Formation, Season, StudentProfile, Teacher
+from .models import Attendance, Category, ClassSession, Enrollment, Formation, Program, ProgramFormation, Season, StudentProfile, Teacher, WishlistEntry
 
 
 class TeachingHoursTests(APITestCase):
@@ -149,3 +149,158 @@ class FormationDeepLinkTests(APITestCase):
         program = self.client.get("/formations/program/robotics-path/")
         self.assertEqual(program.status_code, 200)
         self.assertContains(program, "formations")
+
+
+class LearningDiscoveryTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.staff = User.objects.create_user("discovery-staff", is_staff=True)
+        cls.user = User.objects.create_user("interested-student")
+        cls.student = StudentProfile.objects.create(user=cls.user, phone_number="0551230001")
+        cls.other = User.objects.create_user("other-student")
+        StudentProfile.objects.create(user=cls.other, phone_number="0551230002")
+        cls.category = Category.objects.create(name="Electronics", slug="electronics")
+        cls.courses = [
+            Formation.objects.create(title=f"Course {n}", slug=f"course-{n}", description="Full course details.",
+                                     duration_hours=12, price="100", is_published=True)
+            for n in range(2)
+        ]
+        cls.program = Program.objects.create(
+            title="Electronics path", slug="electronics-path", summary="Two practical courses.",
+            summary_ar="دورتان عمليتان", description="Full program details.", price="150",
+            entrance_fee="25", is_published=True,
+        )
+        cls.program.categories.add(cls.category)
+        for index, course in enumerate(cls.courses):
+            ProgramFormation.objects.create(program=cls.program, formation=course, position=index)
+        today = timezone.localdate()
+        cls.season = Season.objects.create(
+            program=cls.program, name="Upcoming program", starts_on=today + timedelta(days=10),
+            ends_on=today + timedelta(days=40), capacity=10, status="OPEN", created_by=cls.staff,
+        )
+        cls.active = Season.objects.create(
+            formation=cls.courses[0], name="Active course", starts_on=today - timedelta(days=10),
+            ends_on=today + timedelta(days=10), capacity=10, status="STARTED", created_by=cls.staff,
+        )
+        cls.upcoming = Season.objects.create(
+            formation=cls.courses[0], name="Upcoming course", starts_on=today + timedelta(days=20),
+            ends_on=today + timedelta(days=40), capacity=10, status="OPEN", created_by=cls.staff,
+        )
+
+    def test_program_summary_categories_and_details(self):
+        listed = self.client.get("/courses/api/programs/", {"category": self.category.slug})
+        self.assertEqual(listed.status_code, 200, listed.data)
+        self.assertEqual(listed.data["count"], 1)
+        card = listed.data["results"][0]
+        self.assertEqual(card["summary"], self.program.summary)
+        self.assertEqual(card["summary_ar"], self.program.summary_ar)
+        self.assertNotIn("description", card)
+        self.assertEqual([item["id"] for item in card["formations"]], [item.id for item in self.courses])
+        self.assertEqual(self.client.get("/courses/api/programs/?category=missing").data["count"], 0)
+        self.assertEqual(self.client.get(f"/courses/api/programs/?category={self.category.id}").data["count"], 1)
+        detail = self.client.get("/courses/api/programs/electronics-path/")
+        self.assertEqual(detail.data["description"], self.program.description)
+        self.assertEqual([item["id"] for item in detail.data["seasons"]], [self.season.id])
+        for prefix in ("courses", "formations"):
+            for target in ("formation/course-0", "program/electronics-path"):
+                self.assertEqual(self.client.get(f"/{prefix}/{target}/").status_code, 200)
+
+    def test_course_shows_active_upcoming_seasons_only(self):
+        today = timezone.localdate()
+        for state in ("DRAFT", "COMPLETED", "CANCELLED"):
+            Season.objects.create(formation=self.courses[0], name=state, starts_on=today,
+                                  ends_on=today + timedelta(days=20), capacity=10, status=state, created_by=self.staff)
+        Season.objects.create(formation=self.courses[0], name="Expired", starts_on=today - timedelta(days=30),
+                              ends_on=today - timedelta(days=1), capacity=10, status="OPEN", created_by=self.staff)
+        result = self.client.get("/courses/api/catalog/course-0/")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual({item["id"] for item in result.data["seasons"]}, {self.active.id, self.upcoming.id})
+        self.assertEqual(result.data["description"], self.courses[0].description)
+        seasons = self.client.get("/courses/api/seasons/").data["results"]
+        self.assertEqual({item["id"] for item in seasons}, {self.season.id, self.active.id, self.upcoming.id})
+
+    def test_interest_is_persistent_idempotent_and_private(self):
+        self.client.force_authenticate(self.user)
+        for target in ({"formation": self.courses[0].id}, {"program": self.program.id}):
+            first = self.client.post("/courses/api/wishlist/", target, format="json")
+            second = self.client.post("/courses/api/wishlist/", target, format="json")
+            self.assertEqual(first.status_code, 201, first.data)
+            self.assertEqual(second.status_code, 200, second.data)
+            self.assertEqual(first.data["id"], second.data["id"])
+        self.assertEqual(WishlistEntry.objects.filter(student=self.student).count(), 2)
+        self.assertEqual(Enrollment.objects.count(), 0)
+        own = self.client.get("/courses/api/wishlist/").data["results"]
+        self.assertEqual(len(own), 2)
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get("/courses/api/wishlist/").data["count"], 0)
+        self.assertEqual(self.client.delete(f"/courses/api/wishlist/{own[0]['id']}/").status_code, 404)
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.delete(f"/courses/api/wishlist/{own[0]['id']}/").status_code, 204)
+        self.assertEqual(self.client.get("/courses/api/wishlist/").data["count"], 1)
+
+    def test_interest_validation_and_permissions(self):
+        for user in (None, self.staff):
+            self.client.force_authenticate(user)
+            self.assertEqual(self.client.post("/courses/api/wishlist/", {"program": self.program.id}).status_code, 403)
+        self.client.force_authenticate(self.user)
+        for payload in ({}, {"formation": self.courses[0].id, "program": self.program.id}, {"program": 999999}):
+            self.assertEqual(self.client.post("/courses/api/wishlist/", payload, format="json").status_code, 400)
+        self.program.is_published = False
+        self.program.save()
+        self.assertEqual(self.client.post("/courses/api/wishlist/", {"program": self.program.id}).status_code, 400)
+        self.assertEqual(self.client.get("/courses/api/programs/electronics-path/").status_code, 404)
+        self.assertEqual(self.client.get(f"/courses/api/seasons/{self.season.id}/").status_code, 404)
+
+    def test_program_application_includes_every_course_once_at_program_price(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.post("/courses/api/enrollments/", {
+            "season": self.season.id, "student_id": self.other.student_profile.id, "price_at_enrollment": "1",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        enrollment = Enrollment.objects.get(pk=response.data["id"])
+        self.assertEqual(enrollment.student, self.student)
+        self.assertEqual(enrollment.price_at_enrollment, Decimal("150"))
+        self.assertEqual(enrollment.entrance_fee_at_enrollment, Decimal("25"))
+        self.assertEqual(set(enrollment.courses.values_list("pk", flat=True)), {item.id for item in self.courses})
+        self.assertEqual({course["id"] for course in response.data["courses"]}, {item.id for item in self.courses})
+        self.assertEqual(enrollment.status_history.count(), 1)
+        self.assertEqual(self.client.post("/courses/api/enrollments/", {"season": self.season.id}).status_code, 400)
+        self.assertEqual(Enrollment.objects.count(), 1)
+        # Later catalogue edits do not remove courses from the submitted application.
+        self.program.formation_links.all().delete()
+        self.assertEqual(enrollment.courses.count(), 2)
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(f"/courses/api/enrollments/{enrollment.id}/").status_code, 404)
+
+    def test_application_requires_open_available_season(self):
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.post("/courses/api/enrollments/", {"season": self.active.id}).status_code, 400)
+        self.season.capacity = 1
+        self.season.save()
+        Enrollment.objects.create(student=self.other.student_profile, season=self.season,
+                                  price_at_enrollment=150, status="ENTRANCE_PAID")
+        self.assertEqual(self.client.post("/courses/api/enrollments/", {"season": self.season.id}).status_code, 400)
+        self.assertFalse(Enrollment.objects.filter(student=self.student).exists())
+        course_application = self.client.post("/courses/api/enrollments/", {"season": self.upcoming.id})
+        self.assertEqual(course_application.status_code, 201, course_application.data)
+        self.assertEqual([item["id"] for item in course_application.data["courses"]], [self.courses[0].id])
+
+    def test_staff_can_edit_program_summary_categories_and_course_list(self):
+        self.client.force_authenticate(self.staff)
+        url = "/courses/api/programs/electronics-path/"
+        result = self.client.patch(url, {
+            "summary": "Updated summary", "summary_ar": "ملخص جديد",
+            "category_ids": f"[{self.category.id}]", "formation_ids": f"[{self.courses[1].id}, {self.courses[0].id}]",
+        }, format="multipart")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["summary"], "Updated summary")
+        self.assertEqual(result.data["summary_ar"], "ملخص جديد")
+        self.assertEqual(result.data["categories"][0]["id"], self.category.id)
+        self.assertEqual([item["id"] for item in result.data["formations"]], [self.courses[1].id, self.courses[0].id])
+        invalid = self.client.patch(url, {"formation_ids": [self.courses[0].id] * 2}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        cleared = self.client.patch(url, {"category_ids": "[]", "formation_ids": "[]"}, format="multipart")
+        self.assertEqual(cleared.status_code, 200, cleared.data)
+        self.assertEqual(cleared.data["categories"], [])
+        self.assertEqual(cleared.data["formations"], [])

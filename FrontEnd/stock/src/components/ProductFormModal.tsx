@@ -39,6 +39,8 @@ export default function ProductFormModal({
   const [subblockId, setSubblockId] = useState("");
   const [coordinate, setCoordinate] = useState("0");
   const [price, setPrice] = useState("0.00");
+  const [summary, setSummary] = useState("");
+  const [summaryAr, setSummaryAr] = useState("");
   const [description, setDescription] = useState("");
   const [descriptionAr, setDescriptionAr] = useState("");
   const [note, setNote] = useState("");
@@ -114,6 +116,8 @@ export default function ProductFormModal({
     setSubblockId(product ? String(product.subblock) : "");
     setCoordinate(String(product?.coordinate ?? 0));
     setPrice(product?.price ?? "0.00");
+    setSummary(product?.summary ?? "");
+    setSummaryAr(product?.summary_ar ?? "");
     setDescription(product?.description ?? "");
     setDescriptionAr(product?.description_ar ?? "");
     setNote(product?.note ?? "");
@@ -176,6 +180,8 @@ export default function ProductFormModal({
     formData.append("coordinate", coordinate || "0");
     if (!product) formData.append("initial_quantity", initialQuantity || "0");
     formData.append("price", price || "0.00");
+    formData.append("summary", summary);
+    formData.append("summary_ar", summaryAr);
     formData.append("description", description);
     formData.append("description_ar", descriptionAr);
     formData.append("note", note);
@@ -201,7 +207,6 @@ export default function ProductFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="product-form">
-          <p className="bilingual-note"><span>EN / AR</span> Fill in English and Arabic so this item appears correctly in both languages.</p>
           <div className="form-layout">
             <div className="form-main-column">
               <div className="form-section">
@@ -264,15 +269,23 @@ export default function ProductFormModal({
               <div className="form-section">
                 <div className="form-section-heading">
                   <span className="section-number">02</span>
-                  <div><h3>Description & notes</h3><p>Add useful product details to make items easier to find.</p></div>
+                  <div><h3>Description & notes</h3><p>Summary appears on product cards. Full description appears on the product page.</p></div>
                 </div>
                 <label className="field">
-                  <span>Description</span>
-                  <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the product, specifications and usage..." />
+                  <span>Summary (short)</span>
+                  <textarea rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="A short line shown on the store card..." maxLength={280} />
                 </label>
                 <label className="field field-spaced" dir="rtl">
-                  <span>Arabic description (optional)</span>
-                  <textarea rows={3} value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} placeholder="صف المنتج ومواصفاته واستخداماته..." />
+                  <span>Arabic summary (optional)</span>
+                  <textarea rows={2} value={summaryAr} onChange={(e) => setSummaryAr(e.target.value)} placeholder="ملخص قصير يظهر في بطاقة المنتج..." maxLength={280} />
+                </label>
+                <label className="field field-spaced">
+                  <span>Full description</span>
+                  <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Full details, specifications and usage..." />
+                </label>
+                <label className="field field-spaced" dir="rtl">
+                  <span>Arabic full description (optional)</span>
+                  <textarea rows={4} value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} placeholder="الوصف الكامل والمواصفات والاستخدام..." />
                 </label>
                 <label className="field field-spaced">
                   <span>Internal note</span>

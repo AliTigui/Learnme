@@ -358,6 +358,7 @@ function StockWorkspace() {
                         className="storage-card-head"
                         onClick={() => chooseBlock(block.id)}
                         aria-expanded={isSelected}
+                        aria-controls={`storage-subblocks-${block.id}`}
                       >
                         <span className="storage-card-icon">▣</span>
                         <span className="storage-card-copy">
@@ -367,7 +368,7 @@ function StockWorkspace() {
                         <span className="storage-card-toggle" aria-hidden="true">{isSelected ? "−" : "+"}</span>
                       </button>
                       {isSelected && (
-                        <div className="storage-subblocks">
+                        <div className="storage-subblocks" id={`storage-subblocks-${block.id}`}>
                           <button
                             type="button"
                             className={`storage-subblock ${selectedSubblock === null ? "storage-subblock-active" : ""}`}
@@ -486,7 +487,7 @@ function StockWorkspace() {
                         <td>
                           <div className="product-identity">
                             {src && <img className="product-thumbnail" src={src} alt="" />}
-                            <div className="product-name-cell"><strong>{localized(product, "name", lang)}</strong><span>{localized(product, "description", lang) || "No description added"}</span></div>
+                            <div className="product-name-cell"><strong>{localized(product, "name", lang)}</strong><span>{localized(product, "summary", lang) || localized(product, "description", lang) || "No description added"}</span></div>
                           </div>
                         </td>
                         <td><span className="reference-code">{product.reference}</span></td>

@@ -118,6 +118,8 @@ class ProductViewSet(viewsets.ModelViewSet):
         "name",
         "name_ar",
         "reference",
+        "summary",
+        "summary_ar",
         "description",
         "description_ar",
         "note",

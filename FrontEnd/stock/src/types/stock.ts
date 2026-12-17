@@ -36,6 +36,8 @@ export interface Product {
   reference: string;
   image: string | null;
   coordinate: number;
+  summary?: string;
+  summary_ar?: string;
   description: string;
   description_ar?: string;
   note: string;

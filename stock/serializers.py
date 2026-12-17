@@ -181,8 +181,8 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
 
         fields = [
-    "id", "name", "name_ar", "reference", "image", "coordinate", "description",
-    "description_ar", "note", "note_ar", "quantity", "purchase_price", "price", "subblock",
+    "id", "name", "name_ar", "reference", "image", "coordinate", "summary", "summary_ar",
+    "description", "description_ar", "note", "note_ar", "quantity", "purchase_price", "price", "subblock",
     "subblock_name", "subblock_name_ar", "block_name", "block_name_ar", "category",
     "category_name", "category_name_ar", "subcategory", "subcategory_name",
     "subcategory_name_ar", "initial_quantity",

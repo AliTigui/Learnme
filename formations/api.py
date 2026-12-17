@@ -37,9 +37,13 @@ from .serializers import (
     EnrollmentStatusChangeSerializer,
     EnrollmentStatusHistorySerializer,
     FormationSerializer,
+    FormationDetailSerializer,
     FormationComponentSerializer,
     PaymentSerializer,
     ProgramSerializer,
+    ProgramCardSerializer,
+    ProgramDetailSerializer,
+    public_seasons,
     SeasonSerializer,
     StudentCreateSerializer,
     StudentProfileSerializer,
@@ -152,6 +156,9 @@ class FormationViewSet(viewsets.ModelViewSet):
     ordering_fields = ["title", "price", "duration_hours", "created_at"]
     ordering = ["title"]
 
+    def get_serializer_class(self):
+        return FormationDetailSerializer if self.action == "retrieve" else FormationSerializer
+
     def get_queryset(self):
         queryset = Formation.objects.prefetch_related(
             "categories", "tags", "programs", "components__product"
@@ -194,15 +201,28 @@ class ProgramViewSet(viewsets.ModelViewSet):
     lookup_field = "slug"
     permission_classes = [IsWorkerOrReadOnly]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ["title", "description", "formations__title"]
+    search_fields = ["title", "title_ar", "summary", "summary_ar", "description", "formations__title", "categories__name"]
     ordering_fields = ["title", "price", "created_at"]
     ordering = ["title"]
 
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return ProgramDetailSerializer
+        if self.action == "list" and not (self.request.user.is_staff or self.request.user.is_superuser):
+            return ProgramCardSerializer
+        return ProgramSerializer
+
     def get_queryset(self):
-        queryset = Program.objects.prefetch_related("formation_links__formation")
+        queryset = Program.objects.prefetch_related("formation_links__formation", "categories")
         user = self.request.user
         if not (user.is_authenticated and (user.is_staff or user.is_superuser)):
             queryset = queryset.filter(is_published=True)
+        category = self.request.query_params.get("category")
+        if category:
+            if category.isdigit():
+                queryset = queryset.filter(Q(categories__id=int(category)) | Q(categories__slug=category))
+            else:
+                queryset = queryset.filter(categories__slug=category)
         return queryset.distinct()
 
 
@@ -254,10 +274,17 @@ class WishlistViewSet(
     def get_queryset(self):
         return WishlistEntry.objects.filter(
             student=self.request.user.student_profile
-        ).select_related("formation")
+        ).select_related("formation", "program")
 
-    def perform_create(self, serializer):
-        serializer.save(student=self.request.user.student_profile)
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        entry, created = WishlistEntry.objects.get_or_create(
+            student=request.user.student_profile,
+            formation=serializer.validated_data.get("formation"),
+            program=serializer.validated_data.get("program"),
+        )
+        return Response(self.get_serializer(entry).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 class SeasonViewSet(viewsets.ModelViewSet):
@@ -272,7 +299,7 @@ class SeasonViewSet(viewsets.ModelViewSet):
         queryset = Season.objects.select_related("formation", "program", "created_by", "started_by")
         user = self.request.user
         if not (user.is_authenticated and (user.is_staff or user.is_superuser)):
-            queryset = queryset.filter(status=Season.Status.OPEN)
+            queryset = public_seasons(queryset)
         status_filter = self.request.query_params.get("status")
         if status_filter:
             queryset = queryset.filter(status=status_filter.upper())
@@ -401,7 +428,7 @@ class EnrollmentViewSet(
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Enrollment.objects.select_related("student__user", "season", "season__formation", "season__program").prefetch_related("payments")
+        queryset = Enrollment.objects.select_related("student__user", "season", "season__formation", "season__program").prefetch_related("payments", "courses")
         if self.request.user.is_staff or self.request.user.is_superuser:
             return queryset
         profile = get_object_or_404(StudentProfile, user=self.request.user)
@@ -416,10 +443,18 @@ class EnrollmentViewSet(
             student = get_object_or_404(StudentProfile, user=self.request.user)
         season = serializer.validated_data["season"]
         with transaction.atomic():
+            season = Season.objects.select_for_update().get(pk=season.pk)
+            if Enrollment.objects.filter(student=student, season=season).exists():
+                raise ValidationError({"season": "You have already applied to this season."})
+            serializer.validate_season(season)
             enrollment = serializer.save(
                 student=student,
                 price_at_enrollment=season.effective_price,
                 entrance_fee_at_enrollment=season.effective_entrance_fee,
+            )
+            # One program application covers its complete course list and program fee.
+            enrollment.courses.set(
+                season.program.formations.all() if season.program_id else [season.formation]
             )
             EnrollmentStatusHistory.objects.create(
                 enrollment=enrollment,

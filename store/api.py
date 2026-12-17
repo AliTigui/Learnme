@@ -30,9 +30,9 @@ from .serializers import (
     CustomerProfileSerializer, CustomerRegistrationSerializer,
     DeliverySerializer, PaymentCreateSerializer, PaymentSerializer,
     ProductPriceHistorySerializer, ProformaCreateSerializer,
-    ProformaSerializer, PublicProductSerializer, PublicWishlistSerializer,
+    ProformaSerializer, PublicProductSerializer, PublicProductDetailSerializer, PublicWishlistSerializer,
     SaleCreateSerializer, SaleItemSerializer, SaleSerializer,
-    StaffCustomerCreateSerializer, StaffProductSerializer,
+    StaffCustomerCreateSerializer, StaffProductSerializer, StaffProductSummarySerializer,
     StockMovementInputSerializer, WishlistItemSerializer, WishlistSerializer,
 )
 
@@ -716,7 +716,7 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
     )
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = [
-        "name", "name_ar", "reference", "description", "description_ar",
+        "name", "name_ar", "reference", "summary", "summary_ar", "description", "description_ar",
         "subblock__name", "subblock__block__name", "category__name",
         "subcategory__name",
     ]
@@ -732,11 +732,17 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
 
     def get_serializer_class(self):
         if _is_staff(self.request.user):
+            if self.action == "list":
+                return StaffProductSummarySerializer
             return StaffProductSerializer
+        if self.action == "retrieve":
+            return PublicProductDetailSerializer
         return PublicProductSerializer
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.action == "list":
+            queryset = queryset.defer("description", "description_ar")
         in_stock = self.request.query_params.get("in_stock")
         if in_stock == "true":
             queryset = queryset.filter(quantity__gt=0)

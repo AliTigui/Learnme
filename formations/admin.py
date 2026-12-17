@@ -44,8 +44,9 @@ class ProgramFormationInline(admin.TabularInline):
 @admin.register(Program)
 class ProgramAdmin(admin.ModelAdmin):
     list_display = ("title", "title_ar", "price", "entrance_fee", "is_published", "updated_at")
-    list_filter = ("is_published",)
-    search_fields = ("title", "title_ar", "description", "description_ar")
+    list_filter = ("is_published", "categories")
+    search_fields = ("title", "title_ar", "summary", "summary_ar", "description", "description_ar")
+    filter_horizontal = ("categories",)
     prepopulated_fields = {"slug": ("title",)}
     inlines = (ProgramFormationInline,)
     readonly_fields = ("created_at", "updated_at")
@@ -162,7 +163,7 @@ class EnrollmentAdmin(admin.ModelAdmin):
     autocomplete_fields = ("student", "season")
     readonly_fields = (
         "student", "season", "status", "price_at_enrollment", "entrance_fee_at_enrollment", "applied_at",
-        "updated_at", "paid_total", "balance_due",
+        "updated_at", "paid_total", "balance_due", "courses",
     )
     inlines = (PaymentInline, EnrollmentStatusHistoryInline)
 

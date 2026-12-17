@@ -198,3 +198,29 @@
 .selected-filter-chip button{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border:0;border-radius:50%;background:#d7eff4;color:#0b829f;padding:0;cursor:pointer}
 .selected-filter-chip button:hover{background:#bfe3ea;color:#075477}
 @media(max-width:760px){.selected-filters{margin-top:12px}.selected-filter-label{flex-basis:100%;padding-top:0}}
+
+/* Course and program discovery. */
+.interest-button { align-self: flex-start; margin-bottom: 10px; }
+.program-text-card { grid-template-columns: 1fr; min-height: 0; }
+.program-detail-page .detail-no-photo { height: auto; padding: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--pale); }
+.program-detail-page .detail-no-photo .detail-price { position: static; padding: 0; box-shadow: none; background: transparent; }
+.program-image-link { width: 100%; border: 0; padding: 0; cursor: pointer; }
+.program-body .detail-cta { margin: 18px 0; gap: 8px; }
+.program-body .detail-cta .interest-button { margin: 0; }
+.program-body .tag-row { margin-top: 10px; }
+.full-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.public-season-list .status-badge { width: fit-content; margin: 8px 0; font-size: 10px; }
+.program-detail-page .program-members button { padding: 14px; font-size: 13px; }
+.program-detail-page .program-members strong { flex: 1; }
+.program-detail-page .program-members small { white-space: nowrap; }
+.program-application-courses { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--pale); font-size: 13px; line-height: 1.8; }
+.program-application-courses p { margin: 0; }
+.application-courses { margin-top: 8px; font-size: 12px; }
+.application-courses ul { margin: 5px 0 0; padding-inline-start: 18px; }
+.application-courses a { color: var(--navy); }
+html[data-theme="dark"] body .interest-button[aria-pressed="true"] { background: #1e3b45; border-color: #37778a; color: #85cad8; }
+html[data-theme="dark"] body .program-application-courses { background: #16262e; border-color: var(--line); color: var(--ink); }
+@media(max-width:600px) {
+  .program-detail-page .program-members button { flex-wrap: wrap; }
+  .program-detail-page .program-members strong { min-width: 65%; }
+}

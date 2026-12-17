@@ -52,6 +52,7 @@ export interface Formation {
   components: FormationComponent[];
   created_at: string;
   updated_at: string;
+  seasons?: Season[];
   [key: string]: unknown;
 }
 
@@ -117,6 +118,9 @@ export interface Program {
   title: string;
   title_ar?: string;
   slug: string;
+  summary: string;
+  summary_ar?: string;
+  categories: Category[];
   description: string;
   description_ar?: string;
   image: string | null;
@@ -134,6 +138,7 @@ export interface Program {
   }>;
   created_at: string;
   updated_at: string;
+  seasons?: Season[];
   [key: string]: unknown;
 }
 
@@ -176,7 +181,11 @@ export interface StudentProfile {
 
 export interface WishlistEntry {
   id: number;
-  formation: number;
+  formation: number | null;
+  program: number | null;
+  program_title?: string;
+  program_title_ar?: string;
+  program_slug?: string;
   formation_title: string;
   formation_title_ar?: string;
   formation_slug: string;
@@ -198,6 +207,7 @@ export type EnrollmentStatus =
   | "LEFT";
 
 export interface Enrollment {
+  courses?: ProgramSummary[];
   id: number;
   student_id?: number;
   student_name: string;

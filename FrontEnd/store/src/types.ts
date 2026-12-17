@@ -7,6 +7,8 @@ export interface Product {
   [key: string]: unknown
   reference: string
   image?: string | null
+  summary?: string
+  summary_ar?: string
   description?: string
   description_ar?: string
   quantity: number

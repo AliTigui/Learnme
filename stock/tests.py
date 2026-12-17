@@ -70,6 +70,57 @@ class InventoryAccessTests(APITestCase):
         self.assertEqual(self.client.delete(f"/stock/api/subblocks/{sub_id}/").status_code, 204)
         self.assertEqual(self.client.delete(f"/stock/api/blocks/{block_id}/").status_code, 204)
 
+    def test_product_summary_and_full_description_flow(self):
+        self.client.force_authenticate(self.staff)
+        content = {
+            "summary": "Compact programmable controller.",
+            "summary_ar": "وحدة تحكم صغيرة قابلة للبرمجة.",
+            "description": "Full specifications\n" + ("Detailed usage instructions. " * 30).strip(),
+            "description_ar": "المواصفات الكاملة\nتعليمات الاستخدام.",
+        }
+        created = self.client.post("/stock/api/products/", {
+            "name": "Summary controller", "reference": "SUMMARY-001",
+            "subblock": self.subblock.pk, **content,
+        }, format="multipart")
+        self.assertEqual(created.status_code, 201, created.data)
+        product_id = created.data["id"]
+        updated = self.client.patch(f"/stock/api/products/{product_id}/", {
+            "summary": "Updated compact controller.",
+        }, format="multipart")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        content["summary"] = "Updated compact controller."
+        product = Product.objects.get(pk=product_id)
+        for field, value in content.items():
+            self.assertEqual(getattr(product, field), value)
+            self.assertEqual(updated.data[field], value)
+
+        # Catalogue payloads stay small; opening a product loads both descriptions.
+        for user in (None, self.customer, self.staff):
+            self.client.force_authenticate(user)
+            with self.subTest(user=user):
+                listed = self.client.get("/store/api/products/?search=SUMMARY-001")
+                self.assertEqual(listed.status_code, 200, listed.data)
+                card = listed.data["results"][0]
+                self.assertEqual(card["summary"], content["summary"])
+                self.assertEqual(card["summary_ar"], content["summary_ar"])
+                self.assertNotIn("description", card)
+                self.assertNotIn("description_ar", card)
+                detail = self.client.get(f"/store/api/products/{product_id}/")
+                self.assertEqual(detail.status_code, 200, detail.data)
+                for field, value in content.items():
+                    self.assertEqual(detail.data[field], value)
+
+    def test_product_summary_length_is_validated(self):
+        self.client.force_authenticate(self.staff)
+        for field in ("summary", "summary_ar"):
+            with self.subTest(field=field):
+                response = self.client.patch(
+                    f"/stock/api/products/{self.product.pk}/",
+                    {field: "x" * 281}, format="json",
+                )
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn(field, response.data)
+
     def test_product_category_crud_and_filter(self):
         self.client.force_authenticate(user=self.staff)
         listed = self.client.get("/stock/api/products/")
