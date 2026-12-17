@@ -1,12 +1,14 @@
 # Demo data
 
 `seed_demo_data` fills every part of Learn Me with realistic sample records so
-you can preview the public pages and the staff workspaces without entering data
-by hand. It covers articles, warehouse blocks and products, store customers and
-orders, the formations catalogue, classes, attendance and the office task list.
+you can preview public pages and staff workspaces without entering data by hand.
+It covers accounts, articles, warehouse stock, store orders, courses/programs,
+classes, attendance and the office task list.
 
 The command is **idempotent**: running it again skips records that already exist.
-It never overwrites real records and never wipes the database.
+It never overwrites real records and never wipes the database. Demo-owned fields
+that newer features added (product summaries, delivery modes, account details,
+etc.) are backfilled automatically.
 
 ## Quick start
 
@@ -54,12 +56,12 @@ All demo accounts use the same password. The default is `demo12345`.
 | Username | Role | What it unlocks |
 | --- | --- | --- |
 | `demo_admin` | Superuser | Django admin, groups, everything |
-| `demo_staff` | Staff | All staff workspaces (stock, store, formations, management) |
-| `demo_student_1` | Student | Student applications and formation wishlist |
-| `demo_student_2` | Student | Student applications, confirmed enrollment |
-| `demo_student_3` | Student | Pending application |
-| `demo_customer_1` | Customer | Cart, wishlist, delivered order |
-| `demo_customer_2` | Company customer | In-store sale and proforma quotation |
+| `demo_staff` | Staff | All staff workspaces (stock, store, courses, management) |
+| `demo_student_1` | Student | Minor account with guardian phone, applications, course/program interests |
+| `demo_student_2` | Student | Confirmed enrollment, program interest |
+| `demo_student_3` | Student | Pending applications |
+| `demo_customer_1` | Customer | Cart, public wishlist, delivered and returned orders |
+| `demo_customer_2` | Company customer | In-store sales, private wishlist, proformas |
 
 Set a different password when seeding:
 
@@ -83,18 +85,22 @@ docker compose exec web python manage.py changepassword demo_staff
 
 ## What gets created
 
-| Section | Sample records |
+| Section | Demo-owned sample records |
 | --- | --- |
-| Articles | 2 categories, 4 tags, 3 published articles and 1 staff draft, with English content and some Arabic fields |
-| Stock | 2 blocks ("Electronics", "Tools & Consumables"), 5 sub-blocks, 8 products with references `DEMO-*`, and 11 audited stock movements |
-| Store | 2 customer profiles (individual and company), contacts, addresses, a public demo wishlist with 2 boards, 1 active cart with items, 2 completed sales, 2 cash payments, 1 delivery, 1 proforma |
-| Formations | 2 categories, 3 tags, 2 teachers, 2 programmes, 3 published formations, programme links, 8 required-component rows |
-| Classes | 3 seasons (2 open, 1 started), 4 enrollments in different statuses, 2 formation payments, 3 class sessions, 4 attendance records, status history |
-| Management | 2 groups, 3 tasks (including one completed and one assigned to a group), 2 private reminders |
+| Accounts | 7 users with shared `AccountDetails` (address, city, wilaya); one minor with a guardian phone; 2 staff groups |
+| Articles | 2 categories, 5 tags, 6 articles: published EN/AR/bilingual, a staff draft and a future-dated scheduled article |
+| Stock | 2 blocks, 5 sub-blocks, 3 parent + 6 child product categories, 10 products (all with `summary`/`summary_ar`), 1 low-stock and 1 out-of-stock product, 1 price-history row, audited opening and sales stock movements |
+| Store | 2 customer profiles (individual and company), 3 contacts/addresses, 3 wishlists (public customer, public guest, private), 3 carts (active, checked out, abandoned), 6 sales, mixed payments, 3 deliveries and 5 proformas covering draft/issued/accepted/expired/converted states |
+| Courses | 2 categories, 3 tags, 2 teachers, 3 programs (1 draft), 4 courses (1 draft), on-site/hybrid/online modes, course kits, 2 published program detail pages, course and program interests |
+| Classes | 8 seasons covering open/started/completed/draft/cancelled, 17 enrollments across all workflow statuses, 9 formation payments, 7 class sessions, 10 attendance records and status history; program enrollments include every related course |
+| Management | 7 tasks (completed, overdue and group-owned variants) and 4 reminders (including a completed one) |
 
-The dates are relative to the day you run the command, so open seasons and class
-sessions stay meaningful. The in-progress season has two completed past sessions
-and one future session.
+Dates are relative to the day you run the command, so open seasons and class
+sessions stay meaningful. The in-progress season has completed past sessions and
+future sessions; the scheduled article stays hidden from visitors until its date.
+
+After a successful seed the command prints the shareable guest wishlist URL plus
+the canonical course, program and product links.
 
 ## Browse the sample data
 
@@ -103,18 +109,24 @@ After starting the site:
 | Page | Address |
 | --- | --- |
 | Home | `http://localhost:8000/` |
-| Articles | `http://localhost:8000/articles/` |
-| Formations catalogue | `http://localhost:8000/formations/` |
-| Formations staff workspace | `http://localhost:8000/formations/?workspace=1` |
+| Courses (catalogue and programs) | `http://localhost:8000/courses/` |
+| Programs only | `http://localhost:8000/courses/?view=programs` |
+| Program detail | `http://localhost:8000/courses/program/electronics-technician-starter/` |
+| Course detail | `http://localhost:8000/courses/formation/electronics-basics/` |
+| Courses staff workspace | `http://localhost:8000/courses/?workspace=1` |
 | Store | `http://localhost:8000/store/` |
+| Product detail | `http://localhost:8000/store/product/1/` |
+| Shared guest wishlist | URL printed by the seed command |
 | Store staff workspace | `http://localhost:8000/store/?workspace=1` |
 | Stock workspace | `http://localhost:8000/stock/` |
+| Articles | `http://localhost:8000/articles/` |
 | Management | `http://localhost:8000/management/` |
 | Staff hub | `http://localhost:8000/admin/` |
 | Django admin | `http://localhost:8000/admin/django/` |
 
-Sign in with `demo_staff` for staff screens. Use `demo_admin` for Django admin
-and group management. Student and customer accounts show the non-staff views.
+`/formations/` remains as an alias for `/courses/`. Sign in with `demo_staff`
+for staff screens. Use `demo_admin` for Django admin and group management.
+Student and customer accounts show the non-staff views.
 
 ## Repeat safely
 
@@ -132,8 +144,8 @@ python manage.py seed_demo_data --clear
 What `--reset` and `--clear` will and will not delete:
 
 - They target specific demo keys: `demo_*` accounts, `DEMO-*` product references,
-  known article slugs, known formation/programme slugs, known season/task/
-  reminder names, and sales/proformas carrying the `Demo seed` marker.
+  known article slugs, known course/program slugs, known season/task/reminder
+  names, and sales/proformas carrying the `Demo seed` marker.
 - They never drop tables, flush the database, or delete real records.
 - Shared taxonomy (categories, tags, blocks) is only removed when no remaining
   record uses it.
@@ -150,30 +162,39 @@ From a shell:
 
 ```bash
 docker compose exec web python manage.py shell -c "
+from django.contrib.auth import get_user_model
+from index.models import AccountDetails
 from articles.models import Article
-from stock.models import Product
-from store.models import Sale
-from formations.models import Formation, Season, Enrollment
+from stock.models import Product, Stock_Update
+from store.models import Sale, Proforma, Wishlist
+from formations.models import Formation, Program, Season, Enrollment
+from management.models import Task, Reminder
+print('users', get_user_model().objects.filter(username__startswith='demo_').count())
+print('account details', AccountDetails.objects.count())
 print('articles', Article.objects.count())
-print('products', Product.objects.count())
-print('sales', Sale.objects.count())
-print('formations', Formation.objects.count(), 'seasons', Season.objects.count(), 'enrollments', Enrollment.objects.count())
+print('products', Product.objects.count(), 'stock movements', Stock_Update.objects.count())
+print('sales', Sale.objects.count(), 'proformas', Proforma.objects.count(), 'wishlists', Wishlist.objects.count())
+print('programs', Program.objects.count(), 'courses', Formation.objects.count())
+print('seasons', Season.objects.count(), 'enrollments', Enrollment.objects.count())
+print('tasks', Task.objects.count(), 'reminders', Reminder.objects.count())
 "
 ```
 
-You should see at least 4 articles, 8 products, 2 sales, 3 formations, 3 seasons
-and 4 enrollments.
+On a clean demo database you should see at least 7 demo users, 7 account
+details, 6 articles, 10 products, 16 stock movements, 6 sales, 5 demo proformas,
+3 programs, 4 courses, 8 seasons, 17 enrollments, 7 tasks and 4 reminders.
+Counts can be higher if you added your own records; the seed never deletes them.
 
 ## Notes
 
-- Demo records do not include image files. The interfaces use their normal
+- Demo records do not include image files. Interfaces use their normal
   empty-image placeholders; upload an image through the staff screens if you want
   to test media handling.
-- User-authored content is in English with optional Arabic fields, matching the
-  rest of the catalogue. The interface itself still follows the EN/FR/AR
-  language selector.
-- Demo sales deduct stock through the audited stock ledger, so the stock screens
-  and sale receipts agree.
+- Full course/program descriptions are plain text. The public pages render them
+  as text, not raw HTML.
+- Demo sales deduct stock through the audited stock ledger, so stock screens and
+  sale receipts agree. The seed also restores opening-stock history for products
+  that already existed.
 - The demo password warning is printed whenever the default password is used.
   That is expected on a throwaway demo database.
 

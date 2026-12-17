@@ -6,11 +6,17 @@ from django.test import TestCase
 from rest_framework.test import APITestCase, APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from index.models import AccountDetails
 from articles.models import Article
-from formations.models import ClassSession, Enrollment, Formation, Season
+from formations.models import (
+    Attendance, ClassSession, Enrollment, Formation, Program, Season,
+    WishlistEntry, Payment as FormationPayment,
+)
 from management.models import Reminder, Task
-from stock.models import Product, ProductCategory
-from store.models import Proforma, Sale
+from stock.models import Product, ProductCategory, Stock_Update, ProductPriceHistory
+from store.models import (
+    Delivery, Payment as StorePayment, Proforma, Sale, Wishlist,
+)
 
 
 class SharedAccountTests(APITestCase):
@@ -28,7 +34,18 @@ class SharedAccountTests(APITestCase):
         response = self.client.get("/api/account/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {
-            "authenticated": False, "is_staff": False, "is_superuser": False, "name": "",
+            "authenticated": False,
+            "is_staff": False,
+            "is_superuser": False,
+            "is_customer": False,
+            "is_student": False,
+            "is_minor": False,
+            "guardian_phone": "",
+            "address_line": "",
+            "city": "",
+            "wilaya": "",
+            "postal_code": "",
+            "name": "",
         })
         self.assertIn("csrftoken", response.cookies)
 
@@ -102,15 +119,26 @@ class SeedDemoDataTests(TestCase):
 
     def snapshot(self):
         return {
+            "account_details": AccountDetails.objects.count(),
             "articles": Article.objects.count(),
             "products": Product.objects.count(),
             "product_categories": ProductCategory.objects.count(),
+            "product_price_history": ProductPriceHistory.objects.count(),
+            "stock_updates": Stock_Update.objects.count(),
+            "wishlists": Wishlist.objects.count(),
             "sales": Sale.objects.count(),
+            "store_payments": StorePayment.objects.count(),
+            "deliveries": Delivery.objects.count(),
             "proformas": Proforma.objects.count(),
+            "programs": Program.objects.count(),
             "formations": Formation.objects.count(),
             "seasons": Season.objects.count(),
             "enrollments": Enrollment.objects.count(),
+            "formation_payments": FormationPayment.objects.count(),
+            "course_interests": WishlistEntry.objects.filter(formation__isnull=False).count(),
+            "program_interests": WishlistEntry.objects.filter(program__isnull=False).count(),
             "sessions": ClassSession.objects.count(),
+            "attendance": Attendance.objects.count(),
             "tasks": Task.objects.count(),
             "reminders": Reminder.objects.count(),
         }
@@ -134,6 +162,52 @@ class SeedDemoDataTests(TestCase):
         self.assertTrue(
             get_user_model().objects.filter(username="demo_staff", is_staff=True).exists()
         )
+
+        # Shared account details, including the minor/guardian example.
+        self.assertGreaterEqual(AccountDetails.objects.count(), 7)
+        self.assertTrue(
+            AccountDetails.objects.filter(is_minor=True).exclude(guardian_phone="").exists()
+        )
+
+        # Product summaries and low/out-of-stock examples.
+        self.assertEqual(Product.objects.exclude(summary="").count(), Product.objects.count())
+        self.assertTrue(Product.objects.filter(quantity=3, reference="DEMO-LOWSTOCK").exists())
+        self.assertTrue(Product.objects.filter(quantity=0, reference="DEMO-OUTSTOCK").exists())
+        self.assertGreaterEqual(ProductPriceHistory.objects.count(), 1)
+
+        # Store status matrix and shareable guest list.
+        self.assertTrue(Wishlist.objects.exclude(guest_key="").filter(is_public=True).exists())
+        self.assertGreaterEqual(StorePayment.objects.count(), 2)
+        self.assertGreaterEqual(Delivery.objects.count(), 2)
+        self.assertGreaterEqual(
+            Proforma.objects.values_list("status", flat=True).distinct().count(), 4
+        )
+
+        # Program discovery, interests and all delivery modes.
+        self.assertGreaterEqual(Program.objects.count(), 3)
+        self.assertGreaterEqual(WishlistEntry.objects.filter(program__isnull=False).count(), 2)
+        self.assertGreaterEqual(WishlistEntry.objects.filter(formation__isnull=False).count(), 3)
+        self.assertSetEqual(
+            set(Formation.objects.values_list("delivery_mode", flat=True)),
+            {"ONSITE", "ONLINE", "HYBRID"},
+        )
+
+        # Class workflow variants.
+        self.assertGreaterEqual(
+            Enrollment.objects.values_list("status", flat=True).distinct().count(), 10
+        )
+        self.assertGreaterEqual(Attendance.objects.count(), 8)
+        self.assertGreaterEqual(
+            Attendance.objects.values_list("status", flat=True).distinct().count(), 4
+        )
+
+        # Content publishing and management states.
+        self.assertTrue(Article.objects.filter(is_published=False).exists())
+        from django.utils import timezone
+        self.assertTrue(Article.objects.filter(published_at__gt=timezone.now()).exists())
+        self.assertTrue(Task.objects.filter(is_completed=True).exists())
+        self.assertTrue(Task.objects.exclude(assigned_group__isnull=True).exists())
+        self.assertTrue(Reminder.objects.filter(is_completed=True).exists())
 
     def test_seed_is_idempotent(self):
         self.run_seed()

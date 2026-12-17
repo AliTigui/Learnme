@@ -20,6 +20,7 @@ from django.db import transaction
 from django.db.models import Q, ProtectedError
 from django.utils import timezone
 
+from index.models import AccountDetails
 from articles.models import Article, ArticleCategory, ArticleTag
 from formations.models import (
     Attendance,
@@ -54,6 +55,7 @@ from store.models import (
     SaleItem,
     Wishlist,
     WishlistItem,
+    ProductPriceHistory,
 )
 
 DEMO_ADMIN = "demo_admin"
@@ -65,12 +67,14 @@ DEMO_USERNAMES = [DEMO_ADMIN, DEMO_STAFF, *DEMO_STUDENTS, *DEMO_CUSTOMERS]
 DEMO_GROUP_NAMES = ["Demo Teaching Team", "Demo Shop Team"]
 
 DEMO_ARTICLE_CATEGORY_NAMES = ["Buying guides", "Workshop notes"]
-DEMO_ARTICLE_TAG_NAMES = ["Arduino", "Soldering", "Robotics", "Beginner"]
+DEMO_ARTICLE_TAG_NAMES = ["Arduino", "Soldering", "Robotics", "Beginner", "Safety"]
 DEMO_ARTICLE_SLUGS = [
     "choosing-your-first-soldering-iron",
     "five-arduino-projects-for-beginners",
     "inside-the-learn-me-electronics-workshop",
     "preparing-for-the-new-school-season",
+    "دليل-اللحام-للمبتدئين",
+    "scheduled-workshop-open-day",
 ]
 
 DEMO_BLOCK_NAMES = ["Electronics", "Tools & Consumables"]
@@ -87,7 +91,10 @@ DEMO_PRODUCT_REFS = [
     "DEMO-JMP-WIRE",
     "DEMO-BRD-830",
     "DEMO-LED-KIT",
+    "DEMO-LOWSTOCK",
+    "DEMO-OUTSTOCK",
 ]
+DEMO_GUEST_KEYS = ["demo-guest-shared-list"]
 DEMO_PRODUCT_CATEGORIES = {
     "Development boards": "لوحات التطوير",
     "Sensors & modules": "الحساسات والوحدات",
@@ -117,26 +124,39 @@ DEMO_FORMATION_TAG_NAMES = ["Beginner", "Hands-on", "Robotics"]
 DEMO_PROGRAM_SLUGS = [
     "electronics-technician-starter",
     "smart-home-installer",
+    "robotics-foundations",
 ]
 DEMO_FORMATION_SLUGS = [
     "electronics-basics",
     "arduino-and-sensors",
     "soldering-and-repair",
+    "robotics-projects",
 ]
 DEMO_TEACHER_NAMES = ["Yacine Haddad", "Nadia Cherif"]
 DEMO_SEASON_NAMES = [
     "Demo · Electronics Basics · Next intake",
     "Demo · Technician Program · Next intake",
     "Demo · Arduino & Sensors · Current class",
+    "Demo · Electronics Basics · Completed class",
+    "Demo · Soldering & Repair · Draft intake",
+    "Demo · Smart Home Installer · Next intake",
+    "Demo · Soldering & Repair · Online self-paced",
+    "Demo · Electronics Basics · Cancelled intake",
 ]
 DEMO_TASK_NAMES = [
     "Demo · Restock sensors",
     "Demo · Prepare Arduino classroom",
     "Demo · Publish next intake",
+    "Demo · Follow up overdue quotation",
+    "Demo · Pack shipped order",
+    "Demo · Archived workshop setup",
+    "Demo · Supplier price review (group)",
 ]
 DEMO_REMINDER_NAMES = [
     "Demo · Call pending applicants",
     "Demo · Review supplier prices",
+    "Demo · Archived supplier call",
+    "Demo · Check returned parcel",
 ]
 
 
@@ -171,6 +191,7 @@ class Command(BaseCommand):
         )
         self.created = 0
         self.skipped = 0
+        self.guest_wishlist_token = ""
 
         if options["reset"] or options["clear"]:
             self.stdout.write("Removing existing demo data...")
@@ -197,6 +218,15 @@ class Command(BaseCommand):
             f"{DEMO_STAFF} / {self.password} (staff) · "
             f"{DEMO_ADMIN} / {self.password} (superuser). "
             "Existing accounts keep their current password."
+        )
+        if self.guest_wishlist_token:
+            self.stdout.write(
+                "Shareable guest wishlist: "
+                f"/store/wishlist/{self.guest_wishlist_token}/"
+            )
+        self.stdout.write(
+            "Shareable course links: /courses/program/electronics-technician-starter/, "
+            "/courses/formation/electronics-basics/, /store/product/1/"
         )
         if self.password == "demo12345":
             self.stdout.write(
@@ -249,6 +279,27 @@ class Command(BaseCommand):
                 user.save(update_fields=["is_staff"])
         self.created += 1
         return user
+
+    def _ensure_field(self, obj, **fields):
+        """Fill blank fields on existing rows (new features added after seeding)."""
+        changed = []
+        for name, value in fields.items():
+            current = getattr(obj, name)
+            if current in ("", None) and value not in ("", None):
+                setattr(obj, name, value)
+                changed.append(name)
+        if changed:
+            obj.save(update_fields=changed)
+
+    def _set_field(self, obj, **fields):
+        """Normalise a demo-owned record so a re-run restores its intended state."""
+        changed = []
+        for name, value in fields.items():
+            if getattr(obj, name) != value:
+                setattr(obj, name, value)
+                changed.append(name)
+        if changed:
+            obj.save(update_fields=changed)
 
     def _safe_delete(self, queryset, label):
         try:
@@ -362,6 +413,10 @@ class Command(BaseCommand):
             "store wishlists",
         )
         self._safe_delete(
+            Wishlist.objects.filter(guest_key__in=DEMO_GUEST_KEYS),
+            "guest wishlists",
+        )
+        self._safe_delete(
             CustomerAddress.objects.filter(customer__user__username__in=DEMO_CUSTOMERS),
             "customer addresses",
         )
@@ -376,6 +431,10 @@ class Command(BaseCommand):
 
         # Warehouse records.
         self._safe_delete(
+            ProductPriceHistory.objects.filter(product__reference__in=DEMO_PRODUCT_REFS),
+            "product price history",
+        )
+        self._safe_delete(
             Stock_Update.objects.filter(product__reference__in=DEMO_PRODUCT_REFS),
             "stock movements",
         )
@@ -383,9 +442,10 @@ class Command(BaseCommand):
             Product.objects.filter(reference__in=DEMO_PRODUCT_REFS),
             "products",
         )
+        # Children first, roots last: ASC puts NULL parent_id at the end.
         for category in ProductCategory.objects.filter(
             name__in=list(DEMO_PRODUCT_CATEGORIES) + list(DEMO_PRODUCT_PARENT_CATEGORY_NAMES)
-        ).order_by("-parent_id"):
+        ).order_by("parent_id"):
             if category.products.exists() or category.products_as_subcategory.exists():
                 self.stderr.write(
                     f"  kept product category {category.name}: still used by "
@@ -452,6 +512,10 @@ class Command(BaseCommand):
                 tag.delete()
 
         # Accounts last: content above may still protect them.
+        self._safe_delete(
+            AccountDetails.objects.filter(user__username__in=DEMO_USERNAMES),
+            "shared account details",
+        )
         self._safe_delete(
             StudentProfile.objects.filter(user__username__in=DEMO_STUDENTS),
             "student profiles",
@@ -535,6 +599,7 @@ class Command(BaseCommand):
             ("Soldering", "اللحام"),
             ("Robotics", "الروبوتات"),
             ("Beginner", "مبتدئ"),
+            ("Safety", "السلامة"),
         ):
             article_tags[name], _ = self._first_or_create(
                 ArticleTag, {"name": name}, {"name_ar": name_ar}
@@ -631,6 +696,33 @@ class Command(BaseCommand):
                 "tags": ["Beginner"],
                 "is_published": False,
             },
+            {
+                "slug": DEMO_ARTICLE_SLUGS[4],
+                "title": "",
+                "title_ar": "دليل اللحام للمبتدئين",
+                "summary": "",
+                "summary_ar": "خطوات آمنة وبسيطة لأول مشروع لحام في ورشة Learn Me.",
+                "content": "",
+                "content_ar": (
+                    "<p>ابدأ بإعداد المكواة والطاولة، ثم تدرب على أسلاك المكونات "
+                    "قبل الانتقال إلى اللحام النهائي.</p>"
+                    "<p>ارتدِ نظارات الحماية، واستخدم مروحة شفط، ولا تلمس طرف "
+                    "المكواة الساخن أبداً.</p>"
+                ),
+                "language": "ar",
+                "categories": ["Buying guides"],
+                "tags": ["Soldering", "Safety"],
+            },
+            {
+                "slug": DEMO_ARTICLE_SLUGS[5],
+                "title": "Workshop open day (scheduled)",
+                "summary": "A future-dated article used to verify that scheduled content stays hidden until its date.",
+                "content": "<p>The doors open next month. Bring a project idea and a notebook.</p>",
+                "language": "en",
+                "categories": ["Workshop notes"],
+                "tags": ["Beginner"],
+                "published_at": timezone.now() + timedelta(days=30),
+            },
         ]
         articles = {}
         for spec in article_specs:
@@ -642,10 +734,11 @@ class Command(BaseCommand):
                 "summary_ar": spec.get("summary_ar", ""),
                 "content": spec["content"],
                 "content_ar": spec.get("content_ar", ""),
-                "language": "both" if spec.get("title_ar") else "en",
+                "language": spec.get("language", "both" if spec.get("title_ar") else "en"),
                 "author": staff,
                 "is_published": spec.get("is_published", True),
                 "is_featured": spec.get("is_featured", False),
+                "published_at": spec.get("published_at"),
             }
             article, _ = self._first_or_create(
                 Article, {"slug": slug}, defaults
@@ -695,18 +788,21 @@ class Command(BaseCommand):
             )
 
         product_specs = [
-            ("DEMO-ARD-UNO", "Arduino Uno R3 compatible board", "Microcontrollers", "Development boards", 2500, 1800, 40, "ATmega328P board for learning and prototyping."),
-            ("DEMO-SEN-DHT22", "DHT22 temperature & humidity sensor", "Sensors", "Sensors & modules", 1200, 750, 60, "Digital temperature and humidity sensor with a calibrated output."),
-            ("DEMO-ESP32", "ESP32 development board", "Microcontrollers", "Development boards", 3200, 2200, 30, "Wi-Fi and Bluetooth development board for connected projects."),
-            ("DEMO-SOL-60W", "60 W adjustable soldering iron", "Soldering", "Tools", 4500, 3200, 25, "Temperature-controlled soldering station for student benches."),
-            ("DEMO-MUL-001", "Digital multimeter", "Measurement", "Measurement", 3800, 2600, 18, "Compact multimeter for voltage, current and continuity checks."),
-            ("DEMO-JMP-WIRE", "Jumper wire set (120 pieces)", "Prototyping", "Prototyping supplies", 900, 500, 80, "Mixed male/male and male/female jumper wires."),
-            ("DEMO-BRD-830", "830-point breadboard", "Prototyping", "Prototyping supplies", 700, 400, 90, "Solderless breadboard for quick circuit tests."),
-            ("DEMO-LED-KIT", "LED & resistor starter kit", "Prototyping", "Learning kits", 1500, 900, 50, "Assorted LEDs, resistors and a small storage box."),
+            ("DEMO-ARD-UNO", "Arduino Uno R3 compatible board", "Microcontrollers", "Development boards", 2500, 1800, 40, "ATmega328P board for learning and prototyping.", "Classic ATmega328P board — ready for your first sensor project.", "لوحة أردوينو كلاسيكية لمشروعك الأول مع الحساسات."),
+            ("DEMO-SEN-DHT22", "DHT22 temperature & humidity sensor", "Sensors", "Sensors & modules", 1200, 750, 60, "Digital temperature and humidity sensor with a calibrated output.", "Digital temperature and humidity readings in one small module.", "حساس رقمي لقياس الحرارة والرطوبة في وحدة صغيرة."),
+            ("DEMO-ESP32", "ESP32 development board", "Microcontrollers", "Development boards", 3200, 2200, 30, "Wi-Fi and Bluetooth development board for connected projects.", "Wi-Fi + Bluetooth board for connected home and sensor projects.", "لوحة تدعم الواي فاي والبلوتوث لمشاريع المنزل الذكي."),
+            ("DEMO-SOL-60W", "60 W adjustable soldering iron", "Soldering", "Tools", 4500, 3200, 25, "Temperature-controlled soldering station for student benches.", "Adjustable 60 W iron with a fine tip for clean student soldering.", "مكواة لحام بقدرة 60 واط مع تحكم في الحرارة."),
+            ("DEMO-MUL-001", "Digital multimeter", "Measurement", "Measurement", 3800, 2600, 18, "Compact multimeter for voltage, current and continuity checks.", "A compact meter for voltage, current and continuity checks.", "جهاز قياس مدمج للجهد والتيار واختبار التوصيل."),
+            ("DEMO-JMP-WIRE", "Jumper wire set (120 pieces)", "Prototyping", "Prototyping supplies", 900, 500, 80, "Mixed male/male and male/female jumper wires.", "120 assorted jumper wires for quick breadboard wiring.", "120 سلك توصيل بأطوال مختلفة للوحات التجريب."),
+            ("DEMO-BRD-830", "830-point breadboard", "Prototyping", "Prototyping supplies", 700, 400, 90, "Solderless breadboard for quick circuit tests.", "830-point solderless board for testing circuits in minutes.", "لوحة تجريب بـ 830 نقطة دون لحام."),
+            ("DEMO-LED-KIT", "LED & resistor starter kit", "Prototyping", "Learning kits", 1500, 900, 50, "Assorted LEDs, resistors and a small storage box.", "LEDs and resistors in a box — ideal for the first circuit.", "مجموعة ليدات ومقاومات في علبة مناسبة للدائرة الأولى."),
+            ("DEMO-LOWSTOCK", "USB cable pack (5 pcs)", "Prototyping", "Prototyping supplies", 600, 350, 3, "Five short USB cables for boards and power banks.", "Five short USB cables — low stock badge example.", "خمسة كابلات يو إس بي قصيرة — مثال على تنبيه الكمية المنخفضة."),
+            ("DEMO-OUTSTOCK", "9 V battery clip", "Prototyping", "Prototyping supplies", 250, 120, 0, "Clip connector for a 9 V battery.", "Clip connector for 9 V batteries — currently sold out.", "موصل بطارية 9 فولت — غير متوفر حالياً."),
         ]
         products = {}
         for index, (
-            reference, name, subblock_name, category_name, price, purchase_price, quantity, description,
+            reference, name, subblock_name, category_name, price, purchase_price, quantity,
+            description, summary, summary_ar,
         ) in enumerate(product_specs, start=1):
             subblock = next(
                 value for (block_name, value_name), value in subblocks.items()
@@ -724,12 +820,18 @@ class Command(BaseCommand):
                     "category": parent_category,
                     "subcategory": category if category.parent_id else None,
                     "coordinate": index,
+                    "summary": summary,
+                    "summary_ar": summary_ar,
                     "description": description,
                     "quantity": 0,
                     "price": Decimal(price),
                     "purchase_price": Decimal(purchase_price),
                 },
             )
+            self._ensure_field(product, summary=summary, summary_ar=summary_ar)
+            # Normalise demo quantities so low/out-of-stock examples stay real
+            # even if a previous test run changed them.
+            self._set_field(product, quantity=quantity)
             products[reference] = product
             if (
                 product.category_id != parent_category.pk
@@ -738,13 +840,17 @@ class Command(BaseCommand):
                 product.category = parent_category
                 product.subcategory = category if category.parent_id else None
                 product.save(update_fields=["category", "subcategory"])
-            if created:
-                Stock_Update.objects.create(
-                    product=product,
-                    action_type="IN",
-                    quantity=quantity,
-                    note="Demo opening stock",
-                    user=staff,
+            if quantity:
+                # Keep opening-stock history even when the product already
+                # existed (for example after --reset keeps a shared product).
+                self._first_or_create(
+                    Stock_Update,
+                    {
+                        "product": product,
+                        "action_type": "IN",
+                        "note": f"Demo opening stock · {reference}",
+                    },
+                    {"quantity": quantity, "user": staff},
                 )
 
         # ---------------- Store ----------------
@@ -825,7 +931,7 @@ class Command(BaseCommand):
                 {"quantity": quantity},
             )
 
-        self._ensure_demo_sale(
+        delivered_sale = self._ensure_demo_sale(
             customer_one,
             profile_one,
             staff,
@@ -837,7 +943,7 @@ class Command(BaseCommand):
             delivery_address=address_one,
             note="Delivered order used to preview invoices and deliveries.",
         )
-        self._ensure_demo_sale(
+        in_store_sale = self._ensure_demo_sale(
             customer_two,
             profile_two,
             staff,
@@ -851,6 +957,149 @@ class Command(BaseCommand):
             staff,
             [("DEMO-MUL-001", 2), ("DEMO-JMP-WIRE", 1)],
         )
+
+        # Extra store states: public guest list, private list, payment and
+        # delivery statuses, proforma statuses, carts and price history.
+        guest_wishlist, _ = self._first_or_create(
+            Wishlist,
+            {"guest_key": DEMO_GUEST_KEYS[0], "name": "Demo · Shared guest list"},
+            {"is_public": True},
+        )
+        self.guest_wishlist_token = str(guest_wishlist.share_token)
+        self._first_or_create(
+            WishlistItem,
+            {"wishlist": guest_wishlist, "product": products["DEMO-ESP32"]},
+            {"quantity": 1},
+        )
+        self._first_or_create(
+            WishlistItem,
+            {"wishlist": guest_wishlist, "product": products["DEMO-LED-KIT"]},
+            {"quantity": 2},
+        )
+        private_wishlist, _ = self._first_or_create(
+            Wishlist,
+            {"customer": customer_two, "name": "Demo · Private picks"},
+            {"is_public": False},
+        )
+        self._first_or_create(
+            WishlistItem,
+            {"wishlist": private_wishlist, "product": products["DEMO-LED-KIT"]},
+            {"customer": customer_two, "quantity": 1},
+        )
+        self._first_or_create(
+            CustomerContact,
+            {
+                "customer": profile_one,
+                "contact_type": CustomerContact.ContactType.INSTAGRAM,
+                "value": "@learnme.workshop",
+            },
+            {"label": "Workshop", "is_primary": False},
+        )
+        address_two, _ = self._first_or_create(
+            CustomerAddress,
+            {"customer": profile_one, "label": "Work"},
+            {
+                "recipient_name": customer_one.get_full_name(),
+                "phone": "+213 555 010 101",
+                "address_line": "4 Rue des Tallons",
+                "city": "Bab Ezzouar",
+                "wilaya": "Alger",
+                "postal_code": "16311",
+                "is_default": False,
+            },
+        )
+        checked_out_cart, _ = self._first_or_create(
+            Cart,
+            {"customer": customer_two, "status": Cart.Status.CHECKED_OUT},
+        )
+        self._first_or_create(
+            CartItem,
+            {"cart": checked_out_cart, "product": products["DEMO-BRD-830"]},
+            {"quantity": 1},
+        )
+        abandoned_cart, _ = self._first_or_create(
+            Cart,
+            {"customer": customer_two, "status": Cart.Status.ABANDONED},
+        )
+        self._first_or_create(
+            CartItem,
+            {"cart": abandoned_cart, "product": products["DEMO-JMP-WIRE"]},
+            {"quantity": 3},
+        )
+        self._first_or_create(
+            ProductPriceHistory,
+            {
+                "product": products["DEMO-ARD-UNO"],
+                "old_purchase_price": Decimal("1600"),
+                "new_purchase_price": Decimal("1800"),
+                "old_selling_price": Decimal("2300"),
+                "new_selling_price": Decimal("2500"),
+            },
+            {"reason": "Demo supplier price update", "changed_by": staff},
+        )
+
+        self._ensure_state_sale(
+            customer_one, profile_one, staff,
+            [("DEMO-ESP32", 1), ("DEMO-JMP-WIRE", 2)],
+            key="partial-delivery",
+            status=Sale.Status.CONFIRMED,
+            payment_status=Sale.PaymentStatus.PARTIAL,
+            payment_amount=Decimal("1600"),
+            fulfillment=Sale.FulfillmentMethod.DELIVERY,
+            delivery_address=address_one,
+            delivery_status=Delivery.Status.SHIPPED,
+            note="Partially paid order in transit.",
+        )
+        self._ensure_state_sale(
+            customer_two, profile_two, staff,
+            [("DEMO-MUL-001", 1)],
+            key="unpaid-store",
+            status=Sale.Status.CONFIRMED,
+            payment_status=Sale.PaymentStatus.UNPAID,
+            fulfillment=Sale.FulfillmentMethod.IN_STORE,
+            note="Awaiting cash payment at the counter.",
+        )
+        self._ensure_state_sale(
+            customer_two, profile_two, staff,
+            [("DEMO-BRD-830", 1)],
+            key="cancelled",
+            status=Sale.Status.CANCELLED,
+            payment_status=Sale.PaymentStatus.UNPAID,
+            fulfillment=Sale.FulfillmentMethod.IN_STORE,
+            note="Customer changed their mind.",
+            deduct_stock=False,
+        )
+        self._ensure_state_sale(
+            customer_one, profile_one, staff,
+            [("DEMO-LED-KIT", 2)],
+            key="returned",
+            status=Sale.Status.RETURNED,
+            payment_status=Sale.PaymentStatus.REFUNDED,
+            payment_amount=Decimal("3000"),
+            fulfillment=Sale.FulfillmentMethod.DELIVERY,
+            delivery_address=address_two,
+            delivery_status=Delivery.Status.RETURNED,
+            note="Returned parcel, refund recorded.",
+        )
+        for key, status, valid_until, converted in (
+            ("draft", Proforma.Status.DRAFT, None, None),
+            ("accepted", Proforma.Status.ACCEPTED, timedelta(days=20), None),
+            ("expired", Proforma.Status.EXPIRED, timedelta(days=-5), None),
+            ("converted", Proforma.Status.CONVERTED, timedelta(days=15), in_store_sale),
+        ):
+            self._ensure_state_proforma(
+                customer_two if key in ("accepted", "converted") else customer_one,
+                profile_two if key in ("accepted", "converted") else profile_one,
+                staff,
+                key=key,
+                status=status,
+                valid_until=(timezone.localdate() + valid_until) if valid_until else None,
+                converted_sale=converted,
+                lines=(("DEMO-ARD-UNO", 2) if key == "draft" else
+                       ("DEMO-SEN-DHT22", 5) if key == "accepted" else
+                       ("DEMO-MUL-001", 1) if key == "expired" else
+                       ("DEMO-SOL-60W", 2)),
+            )
 
         # ---------------- Formations ----------------
         formation_categories = {}
@@ -887,36 +1136,69 @@ class Command(BaseCommand):
             )
 
         programs = {}
-        for slug, title, title_ar, description, price, entrance_fee in (
-            (
-                "electronics-technician-starter",
-                "Electronics Technician Starter",
-                "بداية تقني الإلكترونيات",
-                "A guided path from safe tool use to building and testing a complete small project.",
-                60000,
-                8000,
-            ),
-            (
-                "smart-home-installer",
-                "Smart Home Installer",
-                "تركيب المنزل الذكي",
-                "Practical training for installing connected switches, sensors and a simple home hub.",
-                45000,
-                6000,
-            ),
-        ):
-            programs[slug], _ = self._first_or_create(
+        program_specs = [
+            {
+                "slug": "electronics-technician-starter",
+                "title": "Electronics Technician Starter",
+                "title_ar": "بداية تقني الإلكترونيات",
+                "summary": "A guided path from safe tool use to building and testing a complete small project.",
+                "summary_ar": "مسار موجّه يبدأ من السلامة والأدوات وينتهي بمشروع صغير كامل.",
+                "description": "Three courses in order: safety and measurement, Arduino and sensors, then soldering and repair.",
+                "price": 60000,
+                "entrance_fee": 8000,
+                "categories": ["Electronics", "Programming"],
+                "is_published": True,
+            },
+            {
+                "slug": "smart-home-installer",
+                "title": "Smart Home Installer",
+                "title_ar": "تركيب المنزل الذكي",
+                "summary": "Practical training for installing connected switches, sensors and a simple home hub.",
+                "summary_ar": "تدريب تطبيقي على تركيب المفاتيح والحساسات ومركز منزل ذكي بسيط.",
+                "description": "Learn how connected devices work together and install a small home automation demo.",
+                "price": 45000,
+                "entrance_fee": 6000,
+                "categories": ["Programming"],
+                "is_published": True,
+            },
+            {
+                "slug": "robotics-foundations",
+                "title": "Robotics Foundations",
+                "title_ar": "أساسيات الروبوتات",
+                "summary": "An upcoming path combining mechanics, sensors and basic programming.",
+                "summary_ar": "مسار قادم يجمع الميكانيكا والحساسات والبرمجة الأساسية.",
+                "description": "Draft programme used to test how unpublished items stay hidden from visitors.",
+                "price": 52000,
+                "entrance_fee": 7000,
+                "categories": ["Electronics", "Programming"],
+                "is_published": False,
+            },
+        ]
+        for spec in program_specs:
+            slug = spec["slug"]
+            program, _ = self._first_or_create(
                 Program,
                 {"slug": slug},
                 {
-                    "title": title,
-                    "title_ar": title_ar,
-                    "description": description,
-                    "price": Decimal(price),
-                    "entrance_fee": Decimal(entrance_fee),
-                    "is_published": True,
+                    "title": spec["title"],
+                    "title_ar": spec["title_ar"],
+                    "summary": spec["summary"],
+                    "summary_ar": spec["summary_ar"],
+                    "description": spec["description"],
+                    "price": Decimal(spec["price"]),
+                    "entrance_fee": Decimal(spec["entrance_fee"]),
+                    "is_published": spec["is_published"],
                 },
             )
+            self._ensure_field(
+                program,
+                summary=spec["summary"],
+                summary_ar=spec["summary_ar"],
+                description=spec["description"],
+            )
+            for category_name in spec["categories"]:
+                program.categories.add(formation_categories[category_name])
+            programs[slug] = program
 
         formations = {}
         extra_specs = [
@@ -933,6 +1215,10 @@ class Command(BaseCommand):
                 3000,
                 "Yacine Haddad",
                 ["Beginner", "Hands-on"],
+                "ONSITE",
+                True,
+                "",
+                "ابدأ بالسلامة والقياس والمكونات الأساسية، ثم ابنِ أول دائرة عملية.",
             ),
             (
                 "arduino-and-sensors",
@@ -947,6 +1233,10 @@ class Command(BaseCommand):
                 4000,
                 "Nadia Cherif",
                 ["Hands-on", "Robotics"],
+                "HYBRID",
+                True,
+                "https://www.youtube.com/watch?v=TwD-G6vbPKU",
+                "اقرأ الإشارات من العالم الحقيقي وتحكم بالمخرجات في مشروع حساسات صغير.",
             ),
             (
                 "soldering-and-repair",
@@ -961,11 +1251,34 @@ class Command(BaseCommand):
                 2500,
                 "Yacine Haddad",
                 ["Beginner", "Hands-on"],
+                "ONLINE",
+                True,
+                "",
+                "تعلّم اللحام النظيف وفك اللحام وعادات الإصلاح الآمنة.",
+            ),
+            (
+                "robotics-projects",
+                "Robotics Projects",
+                "مشاريع الروبوتات",
+                "A draft online course for building a small robot; kept unpublished for staff testing.",
+                "Programming",
+                "INTERMEDIATE",
+                36,
+                9,
+                20000,
+                3000,
+                "Nadia Cherif",
+                ["Robotics", "Hands-on"],
+                "ONLINE",
+                False,
+                "",
+                "مسودة دورة أونلاين لبناء روبوت صغير.",
             ),
         ]
         for (
             slug, title, title_ar, short_description, category_name, level,
             duration_hours, duration_weeks, price, entrance_fee, teacher_name, tag_names,
+            delivery_mode, published, video_url, description_ar,
         ) in extra_specs:
             formation, _ = self._first_or_create(
                 Formation,
@@ -974,23 +1287,43 @@ class Command(BaseCommand):
                     "title": title,
                     "title_ar": title_ar,
                     "short_description": short_description,
-                    "short_description_ar": "",
+                    "short_description_ar": description_ar,
                     "description": (
-                        f"<p>{short_description}</p>"
-                        "<p>The course combines short demonstrations with supervised "
+                        f"{short_description}\n\n"
+                        "The course combines short demonstrations with supervised "
                         "practice. Students work at their own bench and leave with a "
-                        "completed project and a component list for the next step.</p>"
+                        "completed project and a component list for the next step."
                     ),
-                    "description_ar": "",
+                    "description_ar": description_ar,
+                    "video_url": video_url,
                     "teacher": teachers[teacher_name],
                     "level": level,
+                    "delivery_mode": delivery_mode,
                     "duration_hours": duration_hours,
                     "duration_weeks": duration_weeks,
                     "price": Decimal(price),
                     "entrance_fee": Decimal(entrance_fee),
-                    "is_published": True,
+                    "is_published": published,
                 },
             )
+            self._ensure_field(
+                formation,
+                short_description_ar=description_ar,
+                video_url=video_url,
+            )
+            # Plain text renders correctly in the public course page; earlier
+            # demo rows used raw HTML that appeared as literal tags.
+            self._set_field(
+                formation,
+                description=(
+                    f"{short_description}\n\n"
+                    "The course combines short demonstrations with supervised "
+                    "practice. Students work at their own bench and leave with a "
+                    "completed project and a component list for the next step."
+                ),
+                description_ar=description_ar,
+            )
+            self._set_field(formation, delivery_mode=delivery_mode)
             formations[slug] = formation
             formation.categories.add(formation_categories[category_name])
             for tag_name in tag_names:
@@ -1003,6 +1336,7 @@ class Command(BaseCommand):
                 "soldering-and-repair",
             ],
             "smart-home-installer": ["arduino-and-sensors"],
+            "robotics-foundations": ["robotics-projects"],
         }
         for program_slug, formation_slugs in program_formations.items():
             for position, formation_slug in enumerate(formation_slugs, start=1):
@@ -1024,6 +1358,7 @@ class Command(BaseCommand):
             ("arduino-and-sensors", "DEMO-JMP-WIRE", 1, False, "Wiring set."),
             ("soldering-and-repair", "DEMO-SOL-60W", 1, False, "Soldering station."),
             ("soldering-and-repair", "DEMO-LED-KIT", 1, True, "Optional practice components."),
+            ("robotics-projects", "DEMO-ARD-UNO", 1, False, "Controller for the draft robot kit."),
         ]
         for formation_slug, reference, quantity, is_optional, note in component_specs:
             self._first_or_create(
@@ -1046,58 +1381,109 @@ class Command(BaseCommand):
             WishlistEntry,
             {"student": student_profiles[0], "formation": formations["electronics-basics"]},
         )
-
-        # Seasons: one open formation intake, one open programme intake, and
-        # one class in progress so sessions/attendance have data.
-        open_formation_season, _ = self._first_or_create(
-            Season,
-            {"name": DEMO_SEASON_NAMES[0]},
-            {
-                "formation": formations["electronics-basics"],
-                "starts_on": today + timedelta(days=14),
-                "ends_on": today + timedelta(days=70),
-                "capacity": 12,
-                "status": Season.Status.OPEN,
-                "created_by": staff,
-            },
+        # Interest examples on both courses and programmes (same private list).
+        self._first_or_create(
+            WishlistEntry,
+            {"student": student_profiles[1], "formation": formations["arduino-and-sensors"]},
         )
-        open_program_season, _ = self._first_or_create(
-            Season,
-            {"name": DEMO_SEASON_NAMES[1]},
-            {
-                "program": programs["electronics-technician-starter"],
-                "starts_on": today + timedelta(days=28),
-                "ends_on": today + timedelta(days=140),
-                "capacity": 10,
-                "status": Season.Status.OPEN,
-                "created_by": staff,
-            },
+        self._first_or_create(
+            WishlistEntry,
+            {"student": student_profiles[2], "formation": formations["soldering-and-repair"]},
         )
-        started_season, _ = self._first_or_create(
-            Season,
-            {"name": DEMO_SEASON_NAMES[2]},
-            {
-                "formation": formations["arduino-and-sensors"],
-                "starts_on": today - timedelta(days=28),
-                "ends_on": today + timedelta(days=28),
-                "capacity": 10,
-                "status": Season.Status.STARTED,
-                "force_started": True,
-                "started_at": now - timedelta(days=28),
-                "started_by": staff,
-                "created_by": staff,
-            },
+        self._first_or_create(
+            WishlistEntry,
+            {"student": student_profiles[0], "program": programs["electronics-technician-starter"]},
+        )
+        self._first_or_create(
+            WishlistEntry,
+            {"student": student_profiles[1], "program": programs["smart-home-installer"]},
         )
 
-        # Enrollments: APPLIED, IN_PROGRESS and CONFIRMED examples.
-        enrollment_specs = [
-            (student_profiles[2], open_formation_season, Enrollment.Status.APPLIED, Decimal("0.00")),
-            (student_profiles[0], started_season, Enrollment.Status.IN_PROGRESS, started_season.effective_entrance_fee),
-            (student_profiles[1], started_season, Enrollment.Status.CONFIRMED, started_season.effective_price),
-            (student_profiles[0], open_program_season, Enrollment.Status.SELECTED, Decimal("0.00")),
+        # Shared account details (guardian/address fields used by signup).
+        account_user_map = {
+            DEMO_ADMIN: admin,
+            DEMO_STAFF: staff,
+            DEMO_STUDENTS[0]: students[0],
+            DEMO_STUDENTS[1]: students[1],
+            DEMO_STUDENTS[2]: students[2],
+            DEMO_CUSTOMERS[0]: customer_one,
+            DEMO_CUSTOMERS[1]: customer_two,
+        }
+        account_detail_specs = {
+            DEMO_ADMIN: {"address_line": "1 Admin Lane", "city": "Algiers", "wilaya": "Alger"},
+            DEMO_STAFF: {"address_line": "2 Staff Street", "city": "Algiers", "wilaya": "Alger"},
+            DEMO_STUDENTS[0]: {
+                "is_minor": True,
+                "guardian_phone": "+213 555 040 101",
+                "address_line": "8 Rue des Écoles",
+                "city": "Algiers",
+                "wilaya": "Alger",
+                "postal_code": "16000",
+            },
+            DEMO_STUDENTS[1]: {"address_line": "14 Rue des Palmiers", "city": "Oran", "wilaya": "Oran", "postal_code": "31000"},
+            DEMO_STUDENTS[2]: {"address_line": "3 Avenue de la Liberté", "city": "Constantine", "wilaya": "Constantine"},
+            DEMO_CUSTOMERS[0]: {"address_line": "12 Rue des Oliviers", "city": "Algiers", "wilaya": "Alger", "postal_code": "16000"},
+            DEMO_CUSTOMERS[1]: {"address_line": "Zone industrielle, Lot 7", "city": "Oran", "wilaya": "Oran", "postal_code": "31000"},
+        }
+        for username, user in account_user_map.items():
+            self._first_or_create(
+                AccountDetails,
+                {"user": user},
+                account_detail_specs[username],
+            )
+
+        # Seasons cover OPEN, STARTED, COMPLETED, DRAFT and CANCELLED, with
+        # one full online intake and one price override to test edge cases.
+        season_specs = [
+            (0, {"formation": formations["electronics-basics"], "starts_on": today + timedelta(days=14), "ends_on": today + timedelta(days=70), "capacity": 12, "status": Season.Status.OPEN, "name_ar": "أساسيات الإلكترونيات · الدفعة القادمة"}),
+            (1, {"program": programs["electronics-technician-starter"], "starts_on": today + timedelta(days=28), "ends_on": today + timedelta(days=140), "capacity": 10, "status": Season.Status.OPEN, "name_ar": "مسار تقني الإلكترونيات · الدفعة القادمة"}),
+            (2, {"formation": formations["arduino-and-sensors"], "starts_on": today - timedelta(days=28), "ends_on": today + timedelta(days=28), "capacity": 10, "status": Season.Status.STARTED, "force_started": True, "started_at": now - timedelta(days=28), "started_by": staff, "name_ar": "أردوينو والحساسات · دورة جارية"}),
+            (3, {"formation": formations["electronics-basics"], "starts_on": today - timedelta(days=70), "ends_on": today - timedelta(days=14), "capacity": 10, "status": Season.Status.COMPLETED, "name_ar": "أساسيات الإلكترونيات · دورة منتهية"}),
+            (4, {"formation": formations["soldering-and-repair"], "starts_on": today + timedelta(days=60), "ends_on": today + timedelta(days=100), "capacity": 8, "status": Season.Status.DRAFT, "name_ar": "اللحام والإصلاح · مسودة"}),
+            (5, {"program": programs["smart-home-installer"], "starts_on": today + timedelta(days=21), "ends_on": today + timedelta(days=120), "capacity": 10, "status": Season.Status.OPEN, "name_ar": "تركيب المنزل الذكي · الدفعة القادمة"}),
+            (6, {"formation": formations["soldering-and-repair"], "starts_on": today + timedelta(days=7), "ends_on": today + timedelta(days=60), "capacity": 1, "status": Season.Status.OPEN, "price_override": Decimal("9000"), "name_ar": "اللحام · دفعة أونلاين ممتلئة"}),
+            (7, {"formation": formations["electronics-basics"], "starts_on": today - timedelta(days=40), "ends_on": today - timedelta(days=10), "capacity": 10, "status": Season.Status.CANCELLED, "name_ar": "أساسيات الإلكترونيات · دفعة ملغاة"}),
         ]
-        enrollments = []
-        for student, season, status, paid in enrollment_specs:
+        seasons = {}
+        for index, defaults in season_specs:
+            season, _ = self._first_or_create(
+                Season,
+                {"name": DEMO_SEASON_NAMES[index]},
+                dict(defaults, created_by=staff),
+            )
+            self._set_field(
+                season,
+                status=defaults["status"],
+                capacity=defaults["capacity"],
+                price_override=defaults.get("price_override"),
+            )
+            seasons[index] = season
+
+        # Enrollment status matrix: all eleven workflow states, three payment
+        # states and programme applications that include every course.
+        enrollment_specs = [
+            (2, 0, Enrollment.Status.APPLIED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (0, 0, Enrollment.Status.CONTACTED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (1, 0, Enrollment.Status.PAYMENT_PENDING, Decimal("0.00"), FormationPayment.Method.CASH),
+            (0, 1, Enrollment.Status.SELECTED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (1, 1, Enrollment.Status.ENTRANCE_PAID, None, FormationPayment.Method.BANK_TRANSFER),
+            (0, 2, Enrollment.Status.IN_PROGRESS, None, FormationPayment.Method.CASH),
+            (1, 2, Enrollment.Status.CONFIRMED, None, FormationPayment.Method.CARD),
+            (2, 2, Enrollment.Status.LEFT, None, FormationPayment.Method.CASH),
+            (0, 3, Enrollment.Status.COMPLETED, None, FormationPayment.Method.BANK_TRANSFER),
+            (1, 3, Enrollment.Status.COMPLETED, None, FormationPayment.Method.CASH),
+            (2, 4, Enrollment.Status.APPLIED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (2, 5, Enrollment.Status.APPLIED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (1, 5, Enrollment.Status.SELECTED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (0, 6, Enrollment.Status.ENTRANCE_PAID, None, FormationPayment.Method.CASH),
+            (1, 6, Enrollment.Status.CONFIRMED, None, FormationPayment.Method.CARD),
+            (2, 7, Enrollment.Status.WITHDRAWN, Decimal("0.00"), FormationPayment.Method.CASH),
+            (1, 7, Enrollment.Status.REJECTED, Decimal("0.00"), FormationPayment.Method.CASH),
+        ]
+        enrollments_by_key = {}
+        for student_index, season_index, status, paid, method in enrollment_specs:
+            student = student_profiles[student_index]
+            season = seasons[season_index]
             enrollment, _ = self._first_or_create(
                 Enrollment,
                 {"student": student, "season": season},
@@ -1108,64 +1494,109 @@ class Command(BaseCommand):
                     "internal_notes": "Created by the demo data command.",
                 },
             )
-            enrollments.append(enrollment)
-            if paid > 0:
+            self._set_field(
+                enrollment,
+                status=status,
+                price_at_enrollment=season.effective_price,
+                entrance_fee_at_enrollment=season.effective_entrance_fee,
+            )
+            enrollments_by_key[(student_index, season_index)] = enrollment
+            if season.program_id:
+                included = list(season.program.formations.all())
+            else:
+                included = [season.formation]
+            enrollment.courses.set(included)
+
+            amount = season.effective_entrance_fee if paid is None else paid
+            if amount > 0:
                 kind = (
                     FormationPayment.Kind.FULL
-                    if paid >= season.effective_price
+                    if amount >= season.effective_price
                     else FormationPayment.Kind.ENTRANCE_FEE
                 )
                 self._first_or_create(
                     FormationPayment,
+                    {"enrollment": enrollment, "amount": amount, "kind": kind},
                     {
-                        "enrollment": enrollment,
-                        "amount": paid,
-                        "kind": kind,
+                        "method": method,
+                        "received_by": staff,
+                        "note": f"Demo payment · {status}",
+                        "reference": f"DEMO-FP-{enrollment.id}",
                     },
-                    {"method": FormationPayment.Method.CASH, "received_by": staff, "note": "Demo payment"},
                 )
             self._first_or_create(
                 EnrollmentStatusHistory,
-                {
-                    "enrollment": enrollment,
-                    "old_status": "",
-                    "new_status": status,
-                },
+                {"enrollment": enrollment, "old_status": "", "new_status": status},
                 {"changed_by": staff, "note": "Initial demo status."},
             )
 
-        # Class sessions for the in-progress season.
+        # A partial-payment example: entrance fee plus a balance payment.
+        partial_enrollment = enrollments_by_key[(0, 2)]
+        self._first_or_create(
+            FormationPayment,
+            {
+                "enrollment": partial_enrollment,
+                "amount": Decimal("2000"),
+                "kind": FormationPayment.Kind.BALANCE,
+            },
+            {
+                "method": FormationPayment.Method.OTHER,
+                "received_by": staff,
+                "note": "Demo part payment after the entrance fee.",
+                "reference": f"DEMO-FP-{partial_enrollment.id}-BAL",
+            },
+        )
+
+        # Class sessions: past and future, completed and planned, across the
+        # in-progress and completed seasons (teacher hours report has data).
         session_specs = [
-            (1, today - timedelta(days=21), "Safety, tools and the first measurement", True, "3.00"),
-            (2, today - timedelta(days=14), "Digital inputs, buttons and debouncing", True, "3.00"),
-            (3, today + timedelta(days=7), "Sensors and the final project brief", False, None),
+            (2, 1, today - timedelta(days=21), "Safety, tools and the first measurement", True, "3.00", "Nadia Cherif"),
+            (2, 2, today - timedelta(days=14), "Digital inputs, buttons and debouncing", True, "3.00", "Nadia Cherif"),
+            (2, 3, today + timedelta(days=7), "Sensors and the final project brief", False, None, "Nadia Cherif"),
+            (2, 4, today + timedelta(days=14), "Final project workshop", False, None, "Nadia Cherif"),
+            (3, 1, today - timedelta(days=60), "Component identification and safety", True, "4.00", "Yacine Haddad"),
+            (3, 2, today - timedelta(days=30), "Measurement practice and first circuit", True, "3.00", "Yacine Haddad"),
+            (4, 1, today + timedelta(days=70), "Planned soldering refinement class", False, None, "Yacine Haddad"),
         ]
-        for session_number, session_date, topic, is_completed, hours in session_specs:
+        sessions_by_key = {}
+        for season_index, number, date, topic, completed, hours, teacher_name in session_specs:
             session, _ = self._first_or_create(
                 ClassSession,
-                {"season": started_season, "session_number": session_number},
+                {"season": seasons[season_index], "session_number": number},
                 {
-                    "teacher": teachers["Nadia Cherif"],
+                    "teacher": teachers[teacher_name],
                     "hours": Decimal(hours) if hours else None,
-                    "is_completed": is_completed,
-                    "date": session_date,
+                    "is_completed": completed,
+                    "date": date,
                     "starts_at": dt_time(9, 0),
                     "ends_at": dt_time(12, 0),
                     "topic": topic,
                     "notes": "Demo class session.",
                 },
             )
-            if is_completed:
-                for enrollment in enrollments[1:3]:
-                    self._first_or_create(
-                        Attendance,
-                        {"session": session, "enrollment": enrollment},
-                        {
-                            "status": Attendance.Status.PRESENT,
-                            "marked_by": staff,
-                            "note": "Present for the demo session.",
-                        },
-                    )
+            sessions_by_key[(season_index, number)] = session
+
+        attendance_specs = [
+            (2, 1, 0, Attendance.Status.PRESENT),
+            (2, 1, 1, Attendance.Status.PRESENT),
+            (2, 1, 2, Attendance.Status.LATE),
+            (2, 2, 0, Attendance.Status.PRESENT),
+            (2, 2, 1, Attendance.Status.PRESENT),
+            (2, 2, 2, Attendance.Status.ABSENT),
+            (3, 1, 0, Attendance.Status.PRESENT),
+            (3, 1, 1, Attendance.Status.EXCUSED),
+            (3, 2, 0, Attendance.Status.ABSENT),
+            (3, 2, 1, Attendance.Status.PRESENT),
+        ]
+        for season_index, number, student_index, status in attendance_specs:
+            self._first_or_create(
+                Attendance,
+                {
+                    "session": sessions_by_key[(season_index, number)],
+                    "enrollment": enrollments_by_key[(student_index, season_index)],
+                },
+                {"status": status, "marked_by": staff, "note": "Demo attendance record."},
+            )
 
         # ---------------- Management ----------------
         self._first_or_create(
@@ -1220,10 +1651,202 @@ class Command(BaseCommand):
                 "due_date": now + timedelta(days=5),
             },
         )
+        # Extra office states: overdue, group-owned, completed and archived.
+        self._first_or_create(
+            Task,
+            {"name": DEMO_TASK_NAMES[3]},
+            {
+                "description": "The quotation has been waiting for an answer since last week.",
+                "start_date": now - timedelta(days=9),
+                "end_date": now - timedelta(days=2),
+                "assigned_to": staff,
+                "created_by": staff,
+            },
+        )
+        self._first_or_create(
+            Task,
+            {"name": DEMO_TASK_NAMES[4]},
+            {
+                "description": "Pack the partially paid order and call the courier.",
+                "start_date": now,
+                "end_date": now + timedelta(days=2),
+                "assigned_group": shop_group,
+                "created_by": staff,
+            },
+        )
+        self._first_or_create(
+            Task,
+            {"name": DEMO_TASK_NAMES[5]},
+            {
+                "description": "Old setup task kept to show completed rows in the archive.",
+                "start_date": now - timedelta(days=20),
+                "end_date": now - timedelta(days=15),
+                "assigned_to": staff,
+                "created_by": staff,
+                "is_completed": True,
+                "completed_at": now - timedelta(days=15),
+                "completed_by": admin,
+            },
+        )
+        self._first_or_create(
+            Task,
+            {"name": DEMO_TASK_NAMES[6]},
+            {
+                "description": "Group-owned review of supplier price lists.",
+                "start_date": now + timedelta(days=1),
+                "end_date": now + timedelta(days=6),
+                "assigned_group": shop_group,
+                "created_by": admin,
+            },
+        )
+        for name, user, description, due, completed in (
+            (
+                DEMO_REMINDER_NAMES[2], admin, "Old supplier call kept as a completed example.",
+                now - timedelta(days=12), True,
+            ),
+            (
+                DEMO_REMINDER_NAMES[3], staff, "Check the returned parcel before restocking.",
+                now - timedelta(days=1), False,
+            ),
+        ):
+            self._first_or_create(
+                Reminder,
+                {"name": name, "user": user},
+                {
+                    "description": description,
+                    "due_date": due,
+                    "is_completed": completed,
+                    "completed_at": (now - timedelta(days=11)) if completed else None,
+                },
+            )
+        if len(DEMO_ARTICLE_SLUGS) > 4:
+            articles[DEMO_ARTICLE_SLUGS[4]].related_articles.add(
+                articles[DEMO_ARTICLE_SLUGS[0]]
+            )
 
     # ------------------------------------------------------------------
     # Store helpers
     # ------------------------------------------------------------------
+
+    def _ensure_state_sale(
+        self, customer, profile, actor, lines, *, key, status, payment_status,
+        fulfillment, payment_amount=None, delivery_address=None,
+        delivery_status=None, note="", deduct_stock=True,
+    ):
+        marker = f"{DEMO_SALE_MARKER} · {key}"
+        subtotal = Decimal("0.00")
+        prepared = []
+        for reference, quantity in lines:
+            product = Product.objects.get(reference=reference)
+            subtotal += product.price * quantity
+            prepared.append((product, quantity))
+        sale, _ = self._first_or_create(
+            Sale,
+            {"internal_note": marker},
+            {
+                "customer": customer,
+                **self._customer_snapshot(customer, profile),
+                "created_by": actor,
+                "fulfillment_method": fulfillment,
+                "status": status,
+                "payment_status": payment_status,
+                "currency": "DZD",
+                "subtotal": subtotal,
+                "total": subtotal,
+                "customer_note": note,
+                "completed_at": timezone.now() if status == Sale.Status.COMPLETED else None,
+                "cancelled_at": timezone.now() if status == Sale.Status.CANCELLED else None,
+                "returned_at": timezone.now() if status == Sale.Status.RETURNED else None,
+            },
+        )
+        for product, quantity in prepared:
+            self._first_or_create(
+                SaleItem,
+                {"sale": sale, "product": product},
+                {
+                    "product_name": product.name,
+                    "product_reference": product.reference,
+                    "quantity": quantity,
+                    "purchase_price": product.purchase_price,
+                    "selling_price": product.price,
+                    "final_unit_price": product.price,
+                },
+            )
+            if deduct_stock:
+                self._first_or_create(
+                    Stock_Update,
+                    {
+                        "product": product,
+                        "action_type": "OUT",
+                        "note": f"{marker} · {product.reference}",
+                    },
+                    {"quantity": quantity, "user": actor},
+                )
+        if payment_amount:
+            self._first_or_create(
+                StorePayment,
+                {"sale": sale, "amount": payment_amount, "note": f"{marker} · cash"},
+                {"received_by": actor},
+            )
+        if delivery_status:
+            address = delivery_address
+            delivery, _ = self._first_or_create(
+                Delivery,
+                {"sale": sale},
+                {
+                    "provider": Delivery.Provider.IN_HOUSE,
+                    "status": delivery_status,
+                    "recipient_name": address.recipient_name if address else sale.customer_name,
+                    "phone": address.phone if address else sale.customer_phone,
+                    "address_line": address.address_line if address else "Counter pickup",
+                    "city": address.city if address else "Algiers",
+                    "wilaya": address.wilaya if address else "Alger",
+                    "postal_code": address.postal_code if address else "",
+                    "tracking_number": f"DEMO-{key.upper()}",
+                    "estimated_delivery_date": timezone.localdate() + timedelta(days=3),
+                    "shipped_at": (timezone.now() - timedelta(days=1)) if delivery_status != Delivery.Status.PENDING else None,
+                    "delivered_at": (timezone.now() - timedelta(days=1)) if delivery_status == Delivery.Status.DELIVERED else None,
+                    "returned_at": (timezone.now() - timedelta(days=1)) if delivery_status == Delivery.Status.RETURNED else None,
+                },
+            )
+            self._set_field(delivery, status=delivery_status)
+        return sale
+
+    def _ensure_state_proforma(
+        self, customer, profile, actor, *, key, status, valid_until,
+        converted_sale, lines,
+    ):
+        marker = f"{DEMO_PROFORMA_MARKER} · {key}"
+        reference, quantity = lines
+        product = Product.objects.get(reference=reference)
+        subtotal = product.price * quantity
+        proforma, _ = self._first_or_create(
+            Proforma,
+            {"note": marker},
+            {
+                "customer": customer,
+                "created_by": actor,
+                "status": status,
+                "currency": "DZD",
+                "subtotal": subtotal,
+                "total": subtotal,
+                "valid_until": valid_until,
+            },
+        )
+        self._first_or_create(
+            ProformaItem,
+            {"proforma": proforma, "product": product},
+            {
+                "product_name": product.name,
+                "product_reference": product.reference,
+                "quantity": quantity,
+                "unit_price": product.price,
+                "final_unit_price": product.price,
+            },
+        )
+        if converted_sale is not None:
+            self._set_field(proforma, converted_sale=converted_sale)
+        return proforma
 
     def _customer_snapshot(self, user, profile):
         if profile.customer_type == CustomerProfile.CustomerType.COMPANY:
