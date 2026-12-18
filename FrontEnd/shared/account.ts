@@ -51,6 +51,32 @@ export async function connectSession() {
   window.dispatchEvent(new Event('learnme:account'))
 }
 
+export async function changePassword(currentPassword: string, newPassword: string, confirmPassword: string) {
+  const headers = new Headers({
+    'Content-Type': 'application/json',
+    'X-CSRFToken': decodeURIComponent(csrfToken()),
+  })
+  const token = localStorage.getItem('access') || localStorage.getItem('access_token')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const send = () => fetch('/api/account/password/', {
+    method: 'POST', credentials: 'same-origin', headers,
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword, confirm_password: confirmPassword }),
+  })
+  let response = await send()
+  if (response.status === 401 && token) {
+    const refreshed = await refreshAccess()
+    if (refreshed) {
+      headers.set('Authorization', `Bearer ${refreshed}`)
+      response = await send()
+    }
+  }
+  const data = await response.json()
+  if (!response.ok) {
+    const messages = Object.values(data).flat().filter(value => typeof value === 'string')
+    throw new Error(messages.join('\n') || 'Could not change your password. Please try again.')
+  }
+}
+
 export async function signOut() {
   const response = await fetch('/api/account/logout/', {
     method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': decodeURIComponent(csrfToken()) },

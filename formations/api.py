@@ -24,6 +24,7 @@ from .models import (
     Payment,
     Program,
     Season,
+    SeasonGroup,
     StudentProfile,
     Tag,
     Teacher,
@@ -45,6 +46,7 @@ from .serializers import (
     ProgramDetailSerializer,
     public_seasons,
     SeasonSerializer,
+    SeasonGroupSerializer,
     StudentCreateSerializer,
     StudentProfileSerializer,
     StudentProfileUpdateSerializer,
@@ -55,6 +57,7 @@ from .serializers import (
 )
 
 User = get_user_model()
+from .learning import enrollment_sessions, issue_certificate, learning_progress, certificate_data
 
 
 class IsWorker(BasePermission):
@@ -287,6 +290,24 @@ class WishlistViewSet(
         return Response(self.get_serializer(entry).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
+class SeasonGroupViewSet(viewsets.ModelViewSet):
+    serializer_class = SeasonGroupSerializer
+    permission_classes = [IsWorkerOrReadOnly]
+
+    def get_queryset(self):
+        queryset = SeasonGroup.objects.select_related("season")
+        if not (self.request.user.is_authenticated and (self.request.user.is_staff or self.request.user.is_superuser)):
+            queryset = queryset.filter(season__in=public_seasons(Season.objects.all()), status__in=["OPEN", "ACTIVE"])
+        if self.request.query_params.get("season"):
+            queryset = queryset.filter(season_id=self.request.query_params["season"])
+        return queryset
+
+    def perform_destroy(self, instance):
+        if instance.enrollments.exists() or instance.class_sessions.exists():
+            raise ValidationError("A group with students or classes cannot be deleted.")
+        instance.delete()
+
+
 class SeasonViewSet(viewsets.ModelViewSet):
     serializer_class = SeasonSerializer
     permission_classes = [IsWorkerOrReadOnly]
@@ -336,6 +357,7 @@ class SeasonViewSet(viewsets.ModelViewSet):
             season.started_at = timezone.now()
             season.started_by = request.user
             season.save(update_fields=["status", "force_started", "started_at", "started_by", "updated_at"])
+            season.groups.filter(status="OPEN").update(status="ACTIVE")
 
             # Starting the season moves all paid/confirmed students into the class.
             confirmed_enrollments = list(
@@ -428,7 +450,7 @@ class EnrollmentViewSet(
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Enrollment.objects.select_related("student__user", "season", "season__formation", "season__program").prefetch_related("payments", "courses")
+        queryset = Enrollment.objects.select_related("student__user", "season", "season__formation", "season__program", "group", "certificate").prefetch_related("payments", "courses")
         if self.request.user.is_staff or self.request.user.is_superuser:
             return queryset
         profile = get_object_or_404(StudentProfile, user=self.request.user)
@@ -447,8 +469,18 @@ class EnrollmentViewSet(
             if Enrollment.objects.filter(student=student, season=season).exists():
                 raise ValidationError({"season": "You have already applied to this season."})
             serializer.validate_season(season)
+            group = serializer.validated_data.get("group")
+            if group is None:
+                groups = list(season.groups.filter(status__in=["OPEN", "ACTIVE"]))
+                if len(groups) == 1:
+                    group = groups[0]
+            if group:
+                group.refresh_from_db()
+                if group.season_id != season.pk or group.status not in ["OPEN", "ACTIVE"] or group.remaining_places <= 0:
+                    raise ValidationError({"group": "This group is not accepting students."})
             enrollment = serializer.save(
                 student=student,
+                group=group,
                 price_at_enrollment=season.effective_price,
                 entrance_fee_at_enrollment=season.effective_entrance_fee,
             )
@@ -465,14 +497,19 @@ class EnrollmentViewSet(
             )
 
     @action(detail=True, methods=["post"], url_path="change-status", permission_classes=[IsWorker])
+    @transaction.atomic
     def change_status(self, request, pk=None):
         enrollment = self.get_object()
+        Season.objects.select_for_update().get(pk=enrollment.season_id)
+        enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
         data = EnrollmentStatusChangeSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         new_status = data.validated_data["status"]
         note = data.validated_data.get("note", "")
         old_status = enrollment.status
         if new_status == old_status:
+            if new_status == Enrollment.Status.COMPLETED:
+                issue_certificate(enrollment, request.user)
             return Response(self.get_serializer(enrollment).data)
 
         transitions = {
@@ -496,6 +533,15 @@ class EnrollmentViewSet(
                 raise ValidationError("The entrance fee has not been paid yet.")
             if enrollment.is_fully_paid:
                 raise ValidationError("The full price is already paid. Confirm the enrollment instead.")
+        if new_status == Enrollment.Status.COMPLETED:
+            if enrollment.season.groups.exists() and not enrollment.group_id:
+                raise ValidationError("Assign the student to a group before completing their enrollment.")
+            sessions = enrollment_sessions(enrollment)
+            if not sessions.exists() or sessions.filter(is_completed=False).exists():
+                raise ValidationError("Complete all scheduled classes for this student before issuing their certificate.")
+        if old_status in ["REJECTED", "WITHDRAWN", "LEFT"] and enrollment.group_id:
+            if enrollment.group.remaining_places <= 0 or enrollment.group.status not in ["OPEN", "ACTIVE"]:
+                raise ValidationError("The student's group is no longer accepting students.")
         with transaction.atomic():
             enrollment.status = new_status
             enrollment.save(update_fields=["status", "updated_at"])
@@ -503,7 +549,40 @@ class EnrollmentViewSet(
                 enrollment=enrollment, old_status=old_status, new_status=new_status,
                 note=note, changed_by=request.user,
             )
+            if new_status == Enrollment.Status.COMPLETED:
+                issue_certificate(enrollment, request.user)
         return Response(self.get_serializer(enrollment).data)
+
+    @action(detail=True, methods=["get"])
+    def learning(self, request, pk=None):
+        return Response(learning_progress(self.get_object()))
+
+    @action(detail=True, methods=["post"], url_path="assign-group", permission_classes=[IsWorker])
+    @transaction.atomic
+    def assign_group(self, request, pk=None):
+        enrollment = self.get_object()
+        Season.objects.select_for_update().get(pk=enrollment.season_id)
+        enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
+        try:
+            group_id = int(request.data.get("group"))
+        except (ValueError, TypeError):
+            raise ValidationError({"group": "Choose a valid group."})
+        group = get_object_or_404(SeasonGroup, pk=group_id, season=enrollment.season)
+        if enrollment.group_id == group.pk:
+            return Response(self.get_serializer(enrollment).data)
+        if enrollment.status == Enrollment.Status.COMPLETED or enrollment.attendance_records.filter(session__group__isnull=False).exists():
+            raise ValidationError("A student with group attendance or a completed enrollment cannot change groups.")
+        if group.status not in ["OPEN", "ACTIVE"] or group.remaining_places <= 0:
+            raise ValidationError("This group is not accepting students.")
+        enrollment.group = group
+        enrollment.save(update_fields=["group", "updated_at"])
+        return Response(self.get_serializer(enrollment).data)
+
+    @action(detail=True, methods=["post"], url_path="issue-certificate", permission_classes=[IsWorker])
+    @transaction.atomic
+    def issue_certificate(self, request, pk=None):
+        enrollment = Enrollment.objects.select_for_update().get(pk=self.get_object().pk)
+        return Response(certificate_data(issue_certificate(enrollment, request.user)))
 
     @action(detail=True, methods=["get"], permission_classes=[IsWorker])
     def history(self, request, pk=None):
@@ -594,6 +673,8 @@ class ClassSessionViewSet(viewsets.ModelViewSet):
         season_id = self.request.query_params.get("season")
         if season_id:
             queryset = queryset.filter(season_id=season_id)
+        if self.request.query_params.get("group"):
+            queryset = queryset.filter(group_id=self.request.query_params["group"])
         return queryset
 
 
@@ -635,6 +716,8 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             season=session.season,
             status__in=["ENTRANCE_PAID", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "LEFT"]
         ).select_related("student__user").prefetch_related("payments")
+        if session.group_id:
+            enrolled = enrolled.filter(group_id=session.group_id)
         # Existing attendance records for this session
         existing = {a.enrollment_id: a for a in Attendance.objects.filter(session=session)}
         result = []

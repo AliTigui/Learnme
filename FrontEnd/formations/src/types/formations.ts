@@ -143,6 +143,7 @@ export interface Program {
 }
 
 export interface Season {
+  groups: SeasonGroup[];
   id: number;
   name: string;
   name_ar?: string;
@@ -207,6 +208,11 @@ export type EnrollmentStatus =
   | "LEFT";
 
 export interface Enrollment {
+  group: number | null;
+  group_name: string;
+  season_starts_on: string;
+  season_ends_on: string;
+  certificate: CertificateLink | null;
   courses?: ProgramSummary[];
   id: number;
   student_id?: number;
@@ -252,6 +258,8 @@ export interface Payment {
 }
 
 export interface ClassSession {
+  group: number | null;
+  group_name: string;
   teacher: number | null;
   teacher_name: string;
   hours: string | null;
@@ -298,4 +306,45 @@ export interface ApiPage<T> {
 export interface ApiUser {
   role: UserRole;
   profile: StudentProfile | null;
+}
+
+export interface SeasonGroup {
+  id: number;
+  season: number;
+  name: string;
+  name_ar?: string;
+  capacity: number;
+  status: "OPEN" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+  enrolled_count: number;
+  remaining_places: number;
+}
+
+export interface CertificateLink {
+  url: string;
+  download_url: string;
+  issued_at: string;
+}
+
+export interface LearningSession {
+  id: number;
+  session_number: number;
+  date: string;
+  starts_at: string | null;
+  ends_at: string | null;
+  topic: string;
+  teacher_name: string;
+  group_name: string;
+  is_completed: boolean;
+  attendance: Attendance["status"] | null;
+}
+
+export interface LearningProgress {
+  total_sessions: number;
+  completed_sessions: number;
+  progress_percent: number;
+  attended_sessions: number;
+  completed_hours: string;
+  next_class: LearningSession | null;
+  sessions: LearningSession[];
+  certificate: CertificateLink | null;
 }

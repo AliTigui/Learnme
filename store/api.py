@@ -25,6 +25,7 @@ from .models import (
     Delivery, Payment, ProductPriceHistory, Proforma, ProformaItem,
     Sale, SaleItem, Wishlist, WishlistItem,
 )
+from .invoices import invoice_path, invoice_qr, proforma_path
 from .serializers import (
     CartSerializer, CustomerAddressSerializer, CustomerContactSerializer,
     CustomerProfileSerializer, CustomerRegistrationSerializer,
@@ -183,7 +184,7 @@ def _create_sale(*, actor, customer, lines, fulfillment_method, delivery_data=No
     if not lines:
         raise ValidationError({"items": "At least one product is required."})
 
-    shipping_fee = _money(shipping_fee, "shipping_fee")
+    shipping_fee = Decimal("0.00") if fulfillment_method == Sale.FulfillmentMethod.IN_STORE else _money(shipping_fee, "shipping_fee")
     prepared = []
     subtotal = Decimal("0.00")
     discount_total = Decimal("0.00")
@@ -357,7 +358,6 @@ def _create_proforma(*, actor, customer, payload, allow_discount=False):
         subtotal=subtotal,
         discount_total=discount_total,
         total=total,
-        valid_until=payload.get("valid_until"),
         note=payload.get("note", ""),
     )
     for product, quantity, unit_price, final_price in prepared:
@@ -373,11 +373,11 @@ def _create_proforma(*, actor, customer, payload, allow_discount=False):
     return proforma
 
 
-def _document_html(obj, kind):
+def _document_html(obj, kind, invoice_url="", download_url=""):
     is_sale = kind == "invoice"
     items = obj.items.select_related("product").all()
     reference = escape(obj.reference)
-    title = "Sales invoice" if is_sale else "Proforma invoice"
+    title = "Sales invoice" if is_sale else "Proforma quotation"
     customer_name = obj.customer_name if is_sale else (obj.customer.get_full_name() or obj.customer.username)
     if not is_sale:
         profile = getattr(obj.customer, "customer_profile", None)
@@ -415,20 +415,51 @@ def _document_html(obj, kind):
         + (f"<p>Delivery fee: {shipping_fee:,.2f} {currency}</p>" if is_sale and shipping_fee else "")
         + f"<p class=\"total\">Total: {total:,.2f} {currency}</p>"
     )
+    invoice_links = ""
+    invoice_code = ""
+    validity_html = ""
+    document_label = "invoice" if is_sale else "quotation"
+    if not is_sale:
+        validity = obj.validity_status
+        reason = "All quoted product prices still match current catalog prices." if validity == Proforma.Validity.VALID else "At least one product price has changed. Create a new quotation for current prices."
+        changed = "".join(
+            f"<li>{escape(item.product_name)}: {item.unit_price:,.2f} → {item.product.price:,.2f} {currency}</li>"
+            for item in items if item.price_changed
+        )
+        validity_html = f'<section class="quotation-validity {validity.lower()}"><strong>{validity.title()}</strong><p>{reason}</p>{f"<ul>{changed}</ul>" if changed else ""}<small>Status checked: {timezone.localtime():%Y-%m-%d %H:%M %Z}. Scan the QR code for the latest validity.</small></section>'
+    if invoice_url:
+        from reportlab.graphics import renderSVG
+        svg = renderSVG.drawToString(invoice_qr(invoice_url))
+        # Embed only the SVG element, without its standalone XML declaration.
+        svg = svg[svg.index("<svg"):]
+        back_url = "/store/?account=1" if is_sale else "/store/?account=1&documents=quotations"
+        back_label = "My orders" if is_sale else "My quotations"
+        invoice_links = f'<nav class="document-actions"><a href="{escape(back_url)}">{back_label}</a><a class="download" href="{escape(download_url)}">Download PDF</a></nav>'
+        invoice_code = f'<section class="invoice-qr"><a href="{escape(invoice_url)}" aria-label="View {document_label} online">{svg}</a><div><strong>View {document_label} online</strong><p>Scan this QR code to open this {document_label} on the website.</p><a class="invoice-url" href="{escape(invoice_url)}">{escape(invoice_url)}</a></div></section>'
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>{escape(title)} {reference}</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{escape(title)} {reference}</title>
+<script>try{{document.documentElement.dataset.theme=localStorage.getItem('learnme:theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}}catch(e){{}}</script>
 <style>
-body{{font-family:Arial,sans-serif;color:#20242b;margin:36px}}h1{{margin-bottom:4px}}.muted{{color:#687386}}
+*{{box-sizing:border-box}}body{{font-family:Arial,sans-serif;color:#20242b;margin:36px auto;padding:0 20px;max-width:960px;line-height:1.5}}h1{{margin-bottom:4px}}.muted{{color:#687386}}
 table{{width:100%;border-collapse:collapse;margin-top:28px}}th,td{{padding:12px;border-bottom:1px solid #dce1e8;text-align:left}}
 th{{background:#f3f5f8}}.total{{text-align:right;font-size:1.2rem;font-weight:bold;margin-top:22px}}
-@media print{{body{{margin:18mm}}}}
+.document-actions{{display:flex;justify-content:space-between;gap:16px;margin-bottom:28px}}a{{color:#075477}}.download{{padding:10px 16px;background:#075477;color:white;border-radius:6px;text-decoration:none}}
+.invoice-qr{{display:flex;align-items:center;gap:20px;border-top:1px solid #dce1e8;margin-top:28px;padding-top:20px}}.invoice-qr svg{{display:block;width:112px;height:112px}}.invoice-qr>div{{min-width:0}}.invoice-url{{overflow-wrap:anywhere;font-size:12px}}.invoice-qr p{{font-size:14px}}.invoice-table{{overflow-x:auto}}
+.quotation-validity{{padding:18px;margin:24px 0;border:1px solid;border-radius:8px}}.quotation-validity.valid{{background:#edf8f1;border-color:#b8d9c5;color:#216649}}.quotation-validity.invalid{{background:#fbecec;border-color:#e4bcbc;color:#963b3b}}.quotation-validity p{{margin:8px 0}}
+@media screen{{html[data-theme="dark"]{{color-scheme:dark;background:#0f1c22}}html[data-theme="dark"] body{{color:#d6e6eb}}html[data-theme="dark"] .muted{{color:#a1b5bf}}html[data-theme="dark"] th{{background:#1a2c34}}html[data-theme="dark"] :is(td,th,.invoice-qr){{border-color:#38515e}}html[data-theme="dark"] a{{color:#85cad8}}html[data-theme="dark"] .download{{background:#25839a;color:white}}}}
+@media screen{{html[data-theme="dark"] .quotation-validity.valid{{background:#153028;border-color:#385b4d;color:#9fe0bd}}html[data-theme="dark"] .quotation-validity.invalid{{background:#3a2222;border-color:#644040;color:#f0b4b4}}}}
+@media(max-width:520px){{body{{margin:20px auto;padding:0 14px}}th,td{{padding:8px;font-size:12px}}.invoice-qr{{align-items:flex-start;gap:12px}}h1{{font-size:26px}}}}
+@media print{{body{{margin:18mm;padding:0}}.document-actions{{display:none}}.invoice-qr{{break-inside:avoid}}}}
 </style></head><body>
+{invoice_links}
 <h1>{escape(title)}</h1><p class="muted">{reference} · {obj.created_at:%Y-%m-%d %H:%M}</p>
+{validity_html}
 <h3>Customer</h3><p>{customer_name}<br>{customer_email}<br>{customer_phone}</p>
-<table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table>
+<div class="invoice-table"><table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div>
 {totals_html}{payment_summary}<p>{note}</p>
 <p class="muted">{ 'This is a proforma quotation, not a proof of payment.' if not is_sale else 'All receipts recorded for this sale are cash payments.' }</p>
+{invoice_code}
 </body></html>"""
 
 
@@ -468,7 +499,7 @@ def _complete_delivery_task(delivery, actor, message):
         task.save(update_fields=["is_completed", "completed_at", "completed_by", "description"])
 
 
-def _document_pdf(obj, kind):
+def _document_pdf(obj, kind, invoice_url=""):
     """Build a compact A4 PDF with ReportLab so PDFs work without system libraries."""
     from io import BytesIO
 
@@ -479,7 +510,7 @@ def _document_pdf(obj, kind):
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     is_sale = kind == "invoice"
-    title = "Sales invoice" if is_sale else "Proforma invoice"
+    title = "Sales invoice" if is_sale else "Proforma quotation"
     currency = obj.currency
     customer_name = obj.customer_name if is_sale else (obj.customer.get_full_name() or obj.customer.username)
     if not is_sale:
@@ -517,6 +548,20 @@ def _document_pdf(obj, kind):
         Spacer(1, 6 * mm),
     ]
 
+    if not is_sale:
+        validity = obj.validity_status
+        reason = "All quoted product prices still match current catalog prices." if validity == Proforma.Validity.VALID else "Product prices have changed. Create a new quotation for current prices."
+        story.extend([
+            Paragraph(f"<b>{validity.title()}</b> — {reason}", styles["Cell"]),
+            Paragraph(f"Status checked: {timezone.localtime():%Y-%m-%d %H:%M %Z}. Scan the QR code for the latest validity.", styles["Small"]),
+            Spacer(1, 4 * mm),
+        ])
+        for item in obj.items.all():
+            if item.price_changed:
+                story.append(Paragraph(
+                    f"{escape(item.product_name)}: catalog price changed from {item.unit_price:,.2f} to {item.product.price:,.2f} {escape(currency)}.",
+                    styles["Small"],
+                ))
     rows = [[
         Paragraph("Product", styles["Cell"]),
         Paragraph("Qty", styles["Cell"]),
@@ -571,17 +616,35 @@ def _document_pdf(obj, kind):
             styles["Small"],
         ),
     ])
+    if invoice_url:
+        document_label = "invoice" if is_sale else "quotation"
+        story.extend([
+            Spacer(1, 6 * mm),
+            Table([[invoice_qr(invoice_url), Paragraph(
+                f'<b>View {document_label} online</b><br/>Scan the QR code to open this {document_label} on the website.<br/><br/><link href="{escape(invoice_url)}" color="#075477">{escape(invoice_url)}</link>',
+                styles["Cell"],
+            )]], colWidths=[44 * mm, 130 * mm], style=TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ])),
+        ])
     document.build(story)
     return buffer.getvalue()
 
 
-def _document_response(obj, kind, as_pdf=False):
-    html = _document_html(obj, kind)
+def _document_response(obj, kind, as_pdf=False, request=None, attachment=False):
+    path = invoice_path if kind == "invoice" else proforma_path
+    invoice_url = request.build_absolute_uri(path(obj)) if request else ""
+    download_url = path(obj, download=True) if invoice_url else ""
     if not as_pdf:
-        return HttpResponse(html, content_type="text/html; charset=utf-8")
-    pdf = _document_pdf(obj, kind)
-    response = HttpResponse(pdf, content_type="application/pdf")
-    response["Content-Disposition"] = f'inline; filename="{obj.reference}.pdf"'
+        response = HttpResponse(_document_html(obj, kind, invoice_url, download_url), content_type="text/html; charset=utf-8")
+    else:
+        pdf = _document_pdf(obj, kind, invoice_url)
+        response = HttpResponse(pdf, content_type="application/pdf")
+        disposition = "attachment" if attachment else "inline"
+        response["Content-Disposition"] = f'{disposition}; filename="{obj.reference}.pdf"'
+    response["Cache-Control"] = "private, no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex, nofollow"
     return response
 
 
@@ -652,7 +715,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
             .prefetch_related("items", "payments", "delivery")
             .order_by("-created_at")
         )
-        proformas = Proforma.objects.filter(customer=profile.user).prefetch_related("items").order_by("-created_at")
+        proformas = Proforma.objects.filter(customer=profile.user).prefetch_related("items__product").order_by("-created_at")
         active_sales = sales.exclude(status__in=[Sale.Status.CANCELLED, Sale.Status.RETURNED])
         totals = active_sales.aggregate(value=Sum("total"))
         paid = Payment.objects.filter(sale__in=active_sales).aggregate(value=Sum("amount"))
@@ -1180,20 +1243,25 @@ class CartViewSet(viewsets.ViewSet):
         return Response(CartSerializer(cart).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="checkout")
+    @transaction.atomic
     def checkout(self, request):
-        cart = _active_cart(request.user, create=False)
+        cart = Cart.objects.select_for_update().filter(
+            customer=request.user, status=Cart.Status.ACTIVE,
+        ).prefetch_related("items__product").first()
         if not cart or not cart.items.exists():
             raise ValidationError({"cart": "Your cart is empty."})
-        data = request.data.copy()
+        data = request.data
         lines = [{"product_id": item.product_id, "quantity": item.quantity} for item in cart.items.all()]
-        serializer = SaleCreateSerializer(data={
+        payload = {
             "fulfillment_method": data.get("fulfillment_method", Sale.FulfillmentMethod.IN_STORE),
             "items": lines,
-            "delivery": data.get("delivery"),
             "shipping_fee": data.get("shipping_fee", "0.00"),
             "customer_note": data.get("customer_note", ""),
             "cash_received": "0.00",
-        }, context={"request": request})
+        }
+        if data.get("delivery") is not None:
+            payload["delivery"] = data.get("delivery")
+        serializer = SaleCreateSerializer(data=payload, context={"request": request})
         serializer.is_valid(raise_exception=True)
         sale = _create_sale(
             actor=request.user,
@@ -1333,11 +1401,11 @@ class SaleViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["get"], url_path="invoice-html")
     def invoice_html(self, request, pk=None):
-        return _document_response(self.get_object(), "invoice", as_pdf=False)
+        return _document_response(self.get_object(), "invoice", request=request)
 
     @action(detail=True, methods=["get"], url_path="invoice-pdf")
     def invoice_pdf(self, request, pk=None):
-        return _document_response(self.get_object(), "invoice", as_pdf=True)
+        return _document_response(self.get_object(), "invoice", as_pdf=True, request=request, attachment=True)
 
     @action(detail=True, methods=["post"], permission_classes=[IsStoreStaff], url_path="complete")
     def complete(self, request, pk=None):
@@ -1532,7 +1600,7 @@ class ProformaViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Proforma.objects.select_related("customer", "created_by").prefetch_related("items")
+        queryset = Proforma.objects.select_related("customer", "created_by").prefetch_related("items__product")
         if not _is_staff(self.request.user):
             queryset = queryset.filter(customer=self.request.user)
         return queryset
@@ -1574,7 +1642,7 @@ class ProformaViewSet(viewsets.ViewSet):
         if not proforma:
             from rest_framework.exceptions import NotFound
             raise NotFound("Proforma not found.")
-        return _document_response(proforma, "proforma", as_pdf=False)
+        return _document_response(proforma, "proforma", request=request)
 
     @action(detail=True, methods=["get"], url_path="pdf")
     def pdf(self, request, pk=None):
@@ -1582,7 +1650,7 @@ class ProformaViewSet(viewsets.ViewSet):
         if not proforma:
             from rest_framework.exceptions import NotFound
             raise NotFound("Proforma not found.")
-        return _document_response(proforma, "proforma", as_pdf=True)
+        return _document_response(proforma, "proforma", as_pdf=True, request=request, attachment=True)
 
     @action(detail=True, methods=["post"], url_path="convert")
     def convert(self, request, pk=None):
@@ -1590,15 +1658,16 @@ class ProformaViewSet(viewsets.ViewSet):
         if not proforma:
             from rest_framework.exceptions import NotFound
             raise NotFound("Proforma not found.")
-        if proforma.valid_until and proforma.valid_until < timezone.localdate():
-            Proforma.objects.filter(pk=proforma.pk).update(status=Proforma.Status.EXPIRED)
-            raise ValidationError("This proforma has expired.")
         with transaction.atomic():
             proforma = Proforma.objects.select_for_update().get(pk=proforma.pk)
             if proforma.converted_sale_id:
                 raise ValidationError("This proforma has already been converted to a sale.")
-            if proforma.status not in (Proforma.Status.ISSUED, Proforma.Status.ACCEPTED):
-                raise ValidationError("Only an issued or accepted proforma can be converted.")
+            # Hold current catalog prices until the sale and stock updates finish.
+            list(Product.objects.select_for_update().filter(
+                pk__in=proforma.items.values_list("product_id", flat=True),
+            ).order_by("pk"))
+            if proforma.validity_status != Proforma.Validity.VALID:
+                raise ValidationError("This quotation is invalid because product prices have changed. Create a new quotation.")
             fulfillment = request.data.get("fulfillment_method", Sale.FulfillmentMethod.IN_STORE)
             sale = _create_sale(
                 actor=request.user,
@@ -1615,7 +1684,7 @@ class ProformaViewSet(viewsets.ViewSet):
                 customer_note=f"Created from proforma {proforma.reference}",
                 allow_discount=True,
                 allow_below_cost=True,  # The approved proforma price is being honored.
-                cash_received=request.data.get("cash_received", "0.00") if _is_staff(request.user) else "0.00",
+                cash_received=_money(request.data.get("cash_received", "0.00"), "cash_received") if _is_staff(request.user) else Decimal("0.00"),
             )
             proforma.status = Proforma.Status.CONVERTED
             proforma.converted_sale = sale

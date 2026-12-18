@@ -418,17 +418,21 @@ class DeliverySerializer(serializers.ModelSerializer):
 
 class ProformaItemSerializer(serializers.ModelSerializer):
     line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    price_changed = serializers.BooleanField(read_only=True)
+    current_unit_price = serializers.DecimalField(source="product.price", max_digits=12, decimal_places=2, read_only=True)
 
     class Meta:
         model = ProformaItem
         fields = [
             "id", "product", "product_name", "product_reference", "quantity",
-            "unit_price", "final_unit_price", "line_total",
+            "unit_price", "final_unit_price", "line_total", "price_changed", "current_unit_price",
         ]
         read_only_fields = fields
 
 
 class ProformaSerializer(serializers.ModelSerializer):
+    status = serializers.CharField(source="validity_status", read_only=True)
+    document_url = serializers.SerializerMethodField()
     items = ProformaItemSerializer(many=True, read_only=True)
     customer_name = serializers.SerializerMethodField()
 
@@ -436,10 +440,14 @@ class ProformaSerializer(serializers.ModelSerializer):
         model = Proforma
         fields = [
             "id", "reference", "customer", "customer_name", "created_by", "status",
-            "currency", "subtotal", "discount_total", "total", "valid_until", "note",
-            "converted_sale", "created_at", "items",
+            "currency", "subtotal", "discount_total", "total", "note",
+            "converted_sale", "created_at", "items", "document_url",
         ]
         read_only_fields = fields
+
+    def get_document_url(self, obj):
+        from .invoices import proforma_path
+        return proforma_path(obj)
 
     def get_customer_name(self, obj):
         profile = getattr(obj.customer, "customer_profile", None)
@@ -477,7 +485,7 @@ class SaleCreateSerializer(serializers.Serializer):
     customer_id = serializers.IntegerField(required=False, allow_null=True)
     fulfillment_method = serializers.ChoiceField(choices=Sale.FulfillmentMethod.choices)
     items = serializers.ListField(child=serializers.DictField(), allow_empty=False)
-    delivery = serializers.DictField(required=False)
+    delivery = serializers.DictField(required=False, allow_null=True)
     shipping_fee = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, min_value=Decimal("0.00"), default=Decimal("0.00"))
     customer_note = serializers.CharField(required=False, allow_blank=True)
     internal_note = serializers.CharField(required=False, allow_blank=True)
@@ -492,12 +500,14 @@ class SaleCreateSerializer(serializers.Serializer):
                 raise serializers.ValidationError({"cash_received": "Customers cannot record cash received. A staff member records cash when it is collected."})
         if attrs["fulfillment_method"] == Sale.FulfillmentMethod.DELIVERY and not attrs.get("delivery"):
             raise serializers.ValidationError({"delivery": "Delivery details are required."})
+        if attrs["fulfillment_method"] == Sale.FulfillmentMethod.IN_STORE:
+            # Pickup orders never need delivery details.
+            attrs["delivery"] = None
         return attrs
 
 
 class ProformaCreateSerializer(serializers.Serializer):
     customer_id = serializers.IntegerField(required=False)
-    valid_until = serializers.DateField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True)
     items = serializers.ListField(child=serializers.DictField(), allow_empty=False)
 
@@ -518,6 +528,7 @@ class PaymentCreateSerializer(serializers.Serializer):
 
 
 class SaleSerializer(serializers.ModelSerializer):
+    invoice_url = serializers.SerializerMethodField()
     items = SaleItemSerializer(many=True, read_only=True)
     payments = PaymentSerializer(many=True, read_only=True)
     delivery = DeliverySerializer(read_only=True)
@@ -528,6 +539,10 @@ class SaleSerializer(serializers.ModelSerializer):
     payment_status_display = serializers.CharField(source="get_payment_status_display", read_only=True)
     fulfillment_method_display = serializers.CharField(source="get_fulfillment_method_display", read_only=True)
 
+    def get_invoice_url(self, obj):
+        from .invoices import invoice_path
+        return invoice_path(obj)
+
     class Meta:
         model = Sale
         fields = [
@@ -536,6 +551,6 @@ class SaleSerializer(serializers.ModelSerializer):
             "fulfillment_method_display", "status", "status_display", "payment_status",
             "payment_status_display", "currency", "subtotal", "discount_total", "shipping_fee",
             "total", "amount_paid", "balance_due", "customer_note", "internal_note",
-            "created_at", "completed_at", "cancelled_at", "returned_at", "items", "payments", "delivery",
+            "created_at", "completed_at", "cancelled_at", "returned_at", "items", "payments", "delivery", "invoice_url",
         ]
         read_only_fields = fields

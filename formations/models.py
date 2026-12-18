@@ -1,4 +1,5 @@
 from decimal import Decimal
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -383,6 +384,35 @@ class Season(models.Model):
         return f"{self.name} ({self.starts_on})"
 
 
+class SeasonGroup(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        ACTIVE = "ACTIVE", "Active"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name="groups")
+    name = models.CharField(max_length=120)
+    name_ar = models.CharField(max_length=120, blank=True)
+    capacity = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+
+    class Meta:
+        ordering = ["season__starts_on", "name", "id"]
+        constraints = [models.UniqueConstraint(fields=["season", "name"], name="unique_group_name_per_season")]
+
+    @property
+    def enrolled_count(self):
+        return self.enrollments.exclude(status__in=["REJECTED", "WITHDRAWN", "LEFT"]).count()
+
+    @property
+    def remaining_places(self):
+        return max(self.capacity - self.enrolled_count, 0)
+
+    def __str__(self):
+        return f"{self.season.name} / {self.name}"
+
+
 class Enrollment(models.Model):
     class Status(models.TextChoices):
         APPLIED = "APPLIED", "Application received"
@@ -399,6 +429,7 @@ class Enrollment(models.Model):
 
     student = models.ForeignKey(StudentProfile, on_delete=models.PROTECT, related_name="enrollments")
     season = models.ForeignKey(Season, on_delete=models.PROTECT, related_name="enrollments")
+    group = models.ForeignKey(SeasonGroup, on_delete=models.PROTECT, null=True, blank=True, related_name="enrollments")
     courses = models.ManyToManyField(Formation, related_name="applications", blank=True,
                                     help_text="Courses included when this application was submitted.")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.APPLIED)
@@ -451,6 +482,27 @@ class Enrollment(models.Model):
 
     def __str__(self):
         return f"{self.student} – {self.season}"
+
+    def clean(self):
+        super().clean()
+        if self.group_id and self.group.season_id != self.season_id:
+            raise ValidationError({"group": "The group must belong to this season."})
+
+
+class Certificate(models.Model):
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    enrollment = models.OneToOneField(Enrollment, on_delete=models.PROTECT, related_name="certificate")
+    student_name = models.CharField(max_length=200)
+    course_title = models.CharField(max_length=200)
+    season_name = models.CharField(max_length=180)
+    group_name = models.CharField(max_length=120, blank=True)
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    issued_at = models.DateTimeField(default=timezone.now)
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.student_name} — {self.course_title}"
 
 
 class EnrollmentStatusHistory(models.Model):
@@ -513,6 +565,7 @@ class ClassSession(models.Model):
         related_name="updated_teaching_sessions",
     )
     season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name="class_sessions")
+    group = models.ForeignKey(SeasonGroup, on_delete=models.PROTECT, null=True, blank=True, related_name="class_sessions")
     session_number = models.PositiveSmallIntegerField()
     date = models.DateField()
     starts_at = models.TimeField(blank=True, null=True)
@@ -524,11 +577,14 @@ class ClassSession(models.Model):
     class Meta:
         ordering = ["date", "session_number"]
         constraints = [
-            models.UniqueConstraint(fields=["season", "session_number"], name="unique_session_number_per_season"),
+            models.UniqueConstraint(fields=["group", "session_number"], condition=Q(group__isnull=False), name="unique_session_number_per_group"),
+            models.UniqueConstraint(fields=["season", "session_number"], condition=Q(group__isnull=True), name="unique_shared_session_number"),
         ]
 
     def clean(self):
         super().clean()
+        if self.group_id and self.group.season_id != self.season_id:
+            raise ValidationError({"group": "The group must belong to this season."})
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
             raise ValidationError({"ends_at": "End time must be later than start time."})
         if self.is_completed and (not self.teacher_id or not self.hours):
@@ -566,6 +622,8 @@ class Attendance(models.Model):
         super().clean()
         if self.session_id and self.enrollment_id and self.session.season_id != self.enrollment.season_id:
             raise ValidationError("The session and enrollment must belong to the same season.")
+        if self.session_id and self.enrollment_id and self.session.group_id and self.session.group_id != self.enrollment.group_id:
+            raise ValidationError("The student does not belong to this class group.")
 
     def __str__(self):
         return f"{self.enrollment} – {self.session}: {self.get_status_display()}"

@@ -68,6 +68,9 @@
 .inline-error{background:#fff0ef;color:#a85a55;border-radius:8px;padding:12px 14px;font-size:12px;margin-bottom:14px}
 .image-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#e7f2f4;color:#087b9c}
 .portal-stats.four{grid-template-columns:repeat(4,1fr)}
+html[data-theme="dark"] body .formations-product :is(.avatar, .stat-icon.blue) { background: #1e3b45; color: #85cad8; }
+html[data-theme="dark"] body .formations-product .stat-icon.orange { background: #3a2d1a; color: #e9c384; }
+html[data-theme="dark"] body .formations-product .stat-icon.green { background: #153028; color: #9fe0bd; }
 .row-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .catalog-manage-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}
 @media(max-width:760px){.portal-stats.four{grid-template-columns:1fr 1fr}.catalog-manage-grid{grid-template-columns:1fr}.modal-actions{flex-direction:column}.status-editor{min-width:0}.insight-row{grid-template-columns:1fr 1fr}.student-record{padding:16px}}

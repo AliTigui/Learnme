@@ -23,6 +23,7 @@ from .models import (
     Program,
     ProgramFormation,
     Season,
+    SeasonGroup,
     StudentProfile,
     Tag,
     Teacher,
@@ -424,7 +425,27 @@ class WishlistEntrySerializer(serializers.ModelSerializer):
         return attrs
 
 
+class SeasonGroupSerializer(serializers.ModelSerializer):
+    enrolled_count = serializers.IntegerField(read_only=True)
+    remaining_places = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = SeasonGroup
+        fields = ["id", "season", "name", "name_ar", "capacity", "status", "enrolled_count", "remaining_places"]
+
+    def validate(self, attrs):
+        if self.instance:
+            if attrs.get("season", self.instance.season) != self.instance.season:
+                raise serializers.ValidationError({"season": "A group cannot move to another season."})
+            if attrs.get("capacity", self.instance.capacity) < self.instance.enrolled_count:
+                raise serializers.ValidationError({"capacity": "Capacity cannot be below the current number of students."})
+            if attrs.get("status") == "COMPLETED" and self.instance.class_sessions.filter(is_completed=False).exists():
+                raise serializers.ValidationError({"status": "Complete the group's classes first."})
+        return attrs
+
+
 class SeasonSerializer(serializers.ModelSerializer):
+    groups = SeasonGroupSerializer(many=True, read_only=True)
     target_title = serializers.CharField(read_only=True)
     target_title_ar = serializers.CharField(read_only=True)
     effective_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
@@ -440,7 +461,7 @@ class SeasonSerializer(serializers.ModelSerializer):
             "id", "name", "name_ar", "formation", "program", "target_title", "target_title_ar", "starts_on", "ends_on",
             "capacity", "price_override", "effective_price", "effective_entrance_fee", "status", "confirmed_count",
             "remaining_places", "is_under_capacity", "force_started", "started_at", "started_by_name",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "groups",
         ]
         read_only_fields = [
             "id", "force_started", "started_at", "started_by_name", "created_at", "updated_at",
@@ -457,7 +478,18 @@ class SeasonSerializer(serializers.ModelSerializer):
         ends_on = attrs.get("ends_on", getattr(self.instance, "ends_on", None))
         if starts_on and ends_on and ends_on < starts_on:
             raise serializers.ValidationError({"ends_on": "End date cannot be before start date."})
+        if self.instance:
+            if self.instance.class_sessions.filter(Q(date__lt=starts_on) | Q(date__gt=ends_on)).exists():
+                raise serializers.ValidationError("The season dates must include every scheduled class.")
+            if (formation != self.instance.formation or program != self.instance.program) and self.instance.enrollments.exists():
+                raise serializers.ValidationError("A season with applications cannot change its course or program.")
         return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        season = super().create(validated_data)
+        SeasonGroup.objects.create(season=season, name="Group 1", capacity=season.capacity)
+        return season
 
 
 def public_seasons(queryset):
@@ -496,6 +528,15 @@ class ProgramCardSerializer(ProgramSerializer):
 
 
 class EnrollmentSerializer(serializers.ModelSerializer):
+    group_name = serializers.CharField(source="group.name", read_only=True, default="")
+    season_starts_on = serializers.DateField(source="season.starts_on", read_only=True)
+    season_ends_on = serializers.DateField(source="season.ends_on", read_only=True)
+    certificate = serializers.SerializerMethodField()
+
+    def get_certificate(self, obj):
+        from .learning import certificate_data
+        certificate = getattr(obj, "certificate", None)
+        return certificate_data(certificate) if certificate else None
     courses = serializers.SerializerMethodField()
 
     def get_courses(self, obj):
@@ -527,7 +568,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "formation_id", "program_id", "target_title", "target_title_ar", "status", "courses",
             "price_at_enrollment", "entrance_fee_at_enrollment", "entrance_fee_due", "payment_status",
             "amount_paid", "balance_due", "is_fully_paid", "applied_at",
-            "updated_at", "internal_notes",
+            "updated_at", "internal_notes", "group", "group_name", "season_starts_on", "season_ends_on", "certificate",
         ]
         read_only_fields = [
             "id", "status", "price_at_enrollment", "entrance_fee_at_enrollment", "entrance_fee_due",
@@ -566,6 +607,15 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         if existing_count >= season.capacity and not self.instance:
             raise serializers.ValidationError("This season has reached its application capacity.")
         return season
+
+    def validate(self, attrs):
+        group = attrs.get("group")
+        if group:
+            if group.season_id != attrs["season"].pk:
+                raise serializers.ValidationError({"group": "The group must belong to this season."})
+            if group.status not in ["OPEN", "ACTIVE"] or group.remaining_places <= 0:
+                raise serializers.ValidationError({"group": "This group is not accepting students."})
+        return attrs
 
 
 class EnrollmentStatusChangeSerializer(serializers.Serializer):
@@ -608,6 +658,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
 
 class ClassSessionSerializer(serializers.ModelSerializer):
+    group_name = serializers.CharField(source="group.name", read_only=True, default="All groups")
     teacher_name = serializers.CharField(source="teacher.name", read_only=True, default="")
     target_title = serializers.CharField(source="season.target_title", read_only=True)
     season_name = serializers.CharField(source="season.name", read_only=True)
@@ -615,12 +666,26 @@ class ClassSessionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ClassSession
-        fields = ["id", "season", "season_name", "season_name_ar", "session_number", "date", "starts_at", "ends_at", "topic", "notes", "created_at", "teacher", "teacher_name", "hours", "is_completed", "target_title", "updated_at", "updated_by"]
+        fields = ["id", "season", "group", "group_name", "season_name", "season_name_ar", "session_number", "date", "starts_at", "ends_at", "topic", "notes", "created_at", "teacher", "teacher_name", "hours", "is_completed", "target_title", "updated_at", "updated_by"]
         read_only_fields = ["id", "created_at", "season_name", "season_name_ar", "updated_at", "updated_by"]
+        validators = []
 
     def validate(self, attrs):
         instance = self.instance
         season = attrs.get("season", instance.season if instance else None)
+        group = attrs.get("group", instance.group if instance else None)
+        if group and group.season_id != season.pk:
+            raise serializers.ValidationError({"group": "The group must belong to this season."})
+        if not instance and (season.status in ["CANCELLED", "COMPLETED"] or (group and group.status in ["CANCELLED", "COMPLETED"])):
+            raise serializers.ValidationError("Classes cannot be added to a closed season or group.")
+        if instance and (season.pk != instance.season_id or (group.pk if group else None) != instance.group_id):
+            if instance.attendance_records.exists():
+                raise serializers.ValidationError("A class with attendance cannot change its season or group.")
+        duplicates = ClassSession.objects.filter(season=season, group=group, session_number=attrs.get("session_number", instance.session_number if instance else None))
+        if instance:
+            duplicates = duplicates.exclude(pk=instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError({"session_number": "This session number already exists in this group."})
         date = attrs.get("date", instance.date if instance else None)
         starts_at = attrs.get("starts_at", instance.starts_at if instance else None)
         ends_at = attrs.get("ends_at", instance.ends_at if instance else None)
@@ -679,6 +744,8 @@ class AttendanceSerializer(serializers.ModelSerializer):
         enrollment = attrs.get("enrollment", self.instance.enrollment if self.instance else None)
         if session and enrollment and session.season_id != enrollment.season_id:
             raise serializers.ValidationError("The session and enrollment must belong to the same season.")
+        if session and enrollment and session.group_id and session.group_id != enrollment.group_id:
+            raise serializers.ValidationError("The student does not belong to this class group.")
         return attrs
 
 

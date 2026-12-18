@@ -13,9 +13,9 @@ from formations.models import (
     WishlistEntry, Payment as FormationPayment,
 )
 from management.models import Reminder, Task
-from stock.models import Product, ProductCategory, Stock_Update, ProductPriceHistory
+from stock.models import Product, ProductCategory, Stock_Update
 from store.models import (
-    Delivery, Payment as StorePayment, Proforma, Sale, Wishlist,
+    Delivery, Payment as StorePayment, ProductPriceHistory, Proforma, Sale, Wishlist,
 )
 
 
@@ -112,6 +112,76 @@ class SharedAccountTests(APITestCase):
         self.assertEqual(self.client.post(
             "/api/account/session/", HTTP_AUTHORIZATION=f"Bearer {token}",
         ).status_code, 401)
+
+
+class AccountPasswordTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.old_password = "Old-Account-Secret-42!"
+        cls.new_password = "Changed-Secure-Secret-79!"
+        cls.user = get_user_model().objects.create_user("password-owner", password=cls.old_password)
+        cls.other = get_user_model().objects.create_user("password-other", password=cls.old_password)
+
+    def payload(self, **overrides):
+        return {
+            "current_password": self.old_password, "new_password": self.new_password,
+            "confirm_password": self.new_password, **overrides,
+        }
+
+    def test_session_password_change_keeps_current_session_and_invalidates_other_session(self):
+        self.client.force_login(self.user)
+        other_session = APIClient()
+        other_session.force_login(self.user)
+        response = self.client.post("/api/account/password/", self.payload(user_id=self.other.pk), format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertNotIn(self.new_password, str(response.data))
+        self.user.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertTrue(self.user.check_password(self.new_password))
+        self.assertTrue(self.other.check_password(self.old_password))
+        self.assertTrue(self.client.get("/api/account/").data["authenticated"])
+        self.assertFalse(other_session.get("/api/account/").data["authenticated"])
+        self.assertEqual(APIClient().post("/api/token/", {
+            "username": self.user.username, "password": self.old_password,
+        }).status_code, 401)
+        self.assertEqual(APIClient().post("/api/token/", {
+            "username": self.user.username, "password": self.new_password,
+        }).status_code, 200)
+
+    def test_jwt_user_can_change_password(self):
+        token = str(RefreshToken.for_user(self.user).access_token)
+        response = self.client.post("/api/account/password/", self.payload(), format="json",
+                                    HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(self.new_password))
+
+    def test_password_validation_leaves_password_unchanged(self):
+        self.client.force_login(self.user)
+        invalid = [
+            {}, self.payload(current_password="wrong"),
+            self.payload(confirm_password="Different-confirmation-42!"),
+            self.payload(new_password=self.old_password, confirm_password=self.old_password),
+            self.payload(new_password="12345678", confirm_password="12345678"),
+            self.payload(new_password="short", confirm_password="short"),
+            self.payload(new_password="", confirm_password=""),
+        ]
+        for payload in invalid:
+            with self.subTest(fields=list(payload)):
+                response = self.client.post("/api/account/password/", payload, format="json")
+                self.assertEqual(response.status_code, 400, response.data)
+                self.user.refresh_from_db()
+                self.assertTrue(self.user.check_password(self.old_password))
+
+    def test_authentication_and_session_csrf_required(self):
+        self.assertEqual(self.client.post("/api/account/password/", self.payload(), format="json").status_code, 403)
+        client = APIClient(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        client.get("/api/account/")
+        self.assertEqual(client.post("/api/account/password/", self.payload(), format="json").status_code, 403)
+        response = client.post("/api/account/password/", self.payload(), format="json",
+                               HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
+        self.assertEqual(response.status_code, 200, response.data)
 
 
 class SeedDemoDataTests(TestCase):

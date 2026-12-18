@@ -1,11 +1,196 @@
-from datetime import timedelta
+from datetime import timedelta, time
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APITestCase
+from django.urls import reverse
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TransactionTestCase
 
-from .models import Attendance, Category, ClassSession, Enrollment, Formation, Program, ProgramFormation, Season, StudentProfile, Teacher, WishlistEntry
+from .models import Attendance, Category, Certificate, ClassSession, Enrollment, Formation, Program, ProgramFormation, Season, SeasonGroup, StudentProfile, Teacher, WishlistEntry
+from .certificates import certificate_qr
+
+
+class SeasonGroupMigrationTests(TransactionTestCase):
+    def test_existing_students_classes_and_attendance_keep_their_links(self):
+        old_target = [("formations", "0009_program_discovery_and_interest")]
+        new_target = [("formations", "0011_preserve_existing_season_groups")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(old_target)
+        try:
+            old = executor.loader.project_state(old_target).apps
+            User = old.get_model("auth", "User")
+            user = User.objects.create(username="migration-learner", first_name="Existing", last_name="Student")
+            course = old.get_model("formations", "Formation").objects.create(title="Existing course", slug="migration-course", duration_hours=10, price=100)
+            season = old.get_model("formations", "Season").objects.create(
+                formation=course, name="Existing season", starts_on=timezone.localdate()-timedelta(days=10),
+                ends_on=timezone.localdate(), capacity=10, status="COMPLETED", created_by=user,
+            )
+            student = old.get_model("formations", "StudentProfile").objects.create(user=user, phone_number="0550199999")
+            enrollment = old.get_model("formations", "Enrollment").objects.create(student=student, season=season, price_at_enrollment=100, status="COMPLETED")
+            session = old.get_model("formations", "ClassSession").objects.create(season=season, session_number=1, date=season.ends_on)
+            record = old.get_model("formations", "Attendance").objects.create(session=session, enrollment=enrollment, marked_by=user)
+            executor = MigrationExecutor(connection)
+            executor.migrate(new_target)
+            new = executor.loader.project_state(new_target).apps
+            group = new.get_model("formations", "SeasonGroup").objects.get(season_id=season.pk)
+            self.assertEqual(group.status, "COMPLETED")
+            self.assertEqual(new.get_model("formations", "Enrollment").objects.get(pk=enrollment.pk).group_id, group.pk)
+            self.assertEqual(new.get_model("formations", "ClassSession").objects.get(pk=session.pk).group_id, group.pk)
+            preserved = new.get_model("formations", "Attendance").objects.get(pk=record.pk)
+            self.assertEqual(preserved.session_id, session.pk)
+            self.assertEqual(preserved.enrollment_id, enrollment.pk)
+            certificate = new.get_model("formations", "Certificate").objects.get(enrollment_id=enrollment.pk)
+            self.assertEqual(certificate.student_name, "Existing Student")
+            self.assertEqual(certificate.course_title, "Existing course")
+        finally:
+            MigrationExecutor(connection).migrate(new_target)
+
+
+class GroupLearningCertificateTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.staff = User.objects.create_user("group-manager", is_staff=True)
+        cls.student = StudentProfile.objects.create(user=User.objects.create_user("group-student", first_name="Ada", last_name="Learner"), phone_number="0550100001")
+        cls.other = StudentProfile.objects.create(user=User.objects.create_user("other-group-student"), phone_number="0550100002")
+        cls.teacher = Teacher.objects.create(name="Class teacher", email="private-teacher@example.com")
+        cls.course = Formation.objects.create(title="Practical robotics", slug="group-robotics", price="100", duration_hours=20, is_published=True)
+        cls.today = timezone.localdate()
+        cls.season = Season.objects.create(formation=cls.course, name="Winter", starts_on=cls.today-timedelta(days=10), ends_on=cls.today+timedelta(days=30), capacity=10, status="OPEN", created_by=cls.staff)
+        cls.a = SeasonGroup.objects.create(season=cls.season, name="Morning", capacity=2, status="ACTIVE")
+        cls.b = SeasonGroup.objects.create(season=cls.season, name="Evening", capacity=2, status="ACTIVE")
+        cls.enrollment = Enrollment.objects.create(student=cls.student, season=cls.season, group=cls.a, price_at_enrollment=100, status="IN_PROGRESS", internal_notes="PRIVATE STUDENT NOTE")
+        cls.other_enrollment = Enrollment.objects.create(student=cls.other, season=cls.season, group=cls.b, price_at_enrollment=100, status="IN_PROGRESS")
+        cls.past = ClassSession.objects.create(season=cls.season, group=cls.a, session_number=1, date=cls.today-timedelta(days=1), teacher=cls.teacher, hours="2", is_completed=True, topic="Build a circuit", notes="PRIVATE SESSION NOTE")
+        cls.next = ClassSession.objects.create(season=cls.season, group=cls.a, session_number=2, date=cls.today+timedelta(days=1), starts_at=time(10), ends_at=time(12), topic="Sensors", teacher=cls.teacher)
+        cls.other_class = ClassSession.objects.create(season=cls.season, group=cls.b, session_number=1, date=cls.today+timedelta(days=1), starts_at=time(8), topic="Other group topic")
+        Attendance.objects.create(session=cls.past, enrollment=cls.enrollment, marked_by=cls.staff, status="PRESENT", note="PRIVATE ATTENDANCE NOTE")
+
+    def test_course_season_creation_default_group_and_dates(self):
+        self.client.force_authenticate(self.staff)
+        payload = {"formation": self.course.pk, "name": "Next season", "starts_on": str(self.today), "ends_on": str(self.today+timedelta(days=30)), "capacity": 15, "status": "OPEN"}
+        response = self.client.post("/courses/api/seasons/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["groups"][0]["name"], "Group 1")
+        self.assertEqual(response.data["groups"][0]["capacity"], 15)
+        response = self.client.patch(f"/courses/api/seasons/{self.season.pk}/", {"ends_on": str(self.today)}, format="json")
+        self.assertEqual(response.status_code, 400)
+        payload["ends_on"] = str(self.today-timedelta(days=1))
+        self.assertEqual(self.client.post("/courses/api/seasons/", payload, format="json").status_code, 400)
+
+    def test_parallel_groups_have_independent_numbers_and_rosters(self):
+        self.client.force_authenticate(self.staff)
+        payload = {"season": self.season.pk, "group": self.b.pk, "session_number": 2, "date": str(self.today), "topic": "Evening class"}
+        response = self.client.post("/courses/api/sessions/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.client.post("/courses/api/sessions/", payload, format="json").status_code, 400)
+        roster = self.client.get("/courses/api/attendance/roster/", {"session": self.past.pk}).data
+        self.assertEqual([row["enrollment_id"] for row in roster], [self.enrollment.pk])
+        response = self.client.post("/courses/api/attendance/", {"session": self.past.pk, "enrollment": self.other_enrollment.pk, "status": "PRESENT"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        shared = ClassSession.objects.create(season=self.season, session_number=1, date=self.today)
+        roster = self.client.get("/courses/api/attendance/roster/", {"session": shared.pk}).data
+        self.assertEqual({row["enrollment_id"] for row in roster}, {self.enrollment.pk, self.other_enrollment.pk})
+        payload["date"] = str(self.season.ends_on+timedelta(days=1))
+        payload["session_number"] = 3
+        self.assertEqual(self.client.post("/courses/api/sessions/", payload, format="json").status_code, 400)
+
+    def test_group_capacity_and_cross_season_assignment_are_enforced(self):
+        third = StudentProfile.objects.create(user=get_user_model().objects.create_user("third-group-student"), phone_number="0550100003")
+        self.client.force_authenticate(third.user)
+        response = self.client.post("/courses/api/enrollments/", {"season": self.season.pk, "group": self.a.pk}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["group"], self.a.pk)
+        fourth = StudentProfile.objects.create(user=get_user_model().objects.create_user("fourth-group-student"), phone_number="0550100004")
+        self.client.force_authenticate(fourth.user)
+        self.assertEqual(self.client.post("/courses/api/enrollments/", {"season": self.season.pk, "group": self.a.pk}, format="json").status_code, 400)
+        another = Season.objects.create(formation=self.course, name="Other", starts_on=self.today, ends_on=self.today+timedelta(days=20), capacity=10, status="OPEN", created_by=self.staff)
+        foreign = SeasonGroup.objects.create(season=another, name="Foreign", capacity=5)
+        self.assertEqual(self.client.post("/courses/api/enrollments/", {"season": self.season.pk, "group": foreign.pk}, format="json").status_code, 400)
+        self.client.force_authenticate(self.staff)
+        self.assertEqual(self.client.post(f"/courses/api/enrollments/{self.other_enrollment.pk}/assign-group/", {"group": self.a.pk}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(f"/courses/api/enrollments/{self.other_enrollment.pk}/assign-group/", {"group": foreign.pk}, format="json").status_code, 404)
+        self.assertEqual(self.client.post(f"/courses/api/enrollments/{self.enrollment.pk}/assign-group/", {"group": self.b.pk}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(f"/courses/api/groups/{self.a.pk}/", {"capacity": 1}, format="json").status_code, 400)
+
+    def test_progress_is_private_group_specific_and_includes_shared_classes(self):
+        self.client.force_authenticate(self.student.user)
+        response = self.client.get(f"/courses/api/enrollments/{self.enrollment.pk}/learning/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["progress_percent"], 50)
+        self.assertEqual(response.data["attended_sessions"], 1)
+        self.assertEqual(Decimal(response.data["completed_hours"]), 2)
+        self.assertEqual(response.data["next_class"]["id"], self.next.pk)
+        self.assertNotIn("Other group topic", str(response.data))
+        self.assertNotIn("PRIVATE", str(response.data))
+        self.assertNotIn(self.teacher.email, str(response.data))
+        self.assertEqual(self.client.get(f"/courses/api/enrollments/{self.other_enrollment.pk}/learning/").status_code, 404)
+        self.assertEqual(self.client.post(f"/courses/api/enrollments/{self.enrollment.pk}/change-status/", {"status": "COMPLETED"}).status_code, 403)
+        self.assertEqual(self.client.post(f"/courses/api/enrollments/{self.enrollment.pk}/issue-certificate/", {}).status_code, 403)
+        self.assertEqual(self.client.post("/courses/api/groups/", {"season": self.season.pk, "name": "Blocked", "capacity": 5}).status_code, 403)
+        shared = ClassSession.objects.create(season=self.season, session_number=1, date=self.today+timedelta(days=2))
+        data = self.client.get(f"/courses/api/enrollments/{self.enrollment.pk}/learning/").data
+        self.assertEqual(data["total_sessions"], 3)
+        self.assertIn(shared.pk, [row["id"] for row in data["sessions"]])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(f"/courses/api/enrollments/{self.enrollment.pk}/learning/").status_code, 403)
+
+    def test_completion_issues_one_stable_certificate_and_qr_link(self):
+        self.client.force_authenticate(self.staff)
+        endpoint = f"/courses/api/enrollments/{self.enrollment.pk}/change-status/"
+        self.assertEqual(self.client.post(endpoint, {"status": "COMPLETED"}).status_code, 400)
+        self.assertFalse(Certificate.objects.exists())
+        self.next.date = self.today
+        self.next.hours = Decimal("2")
+        self.next.is_completed = True
+        self.next.save()
+        response = self.client.post(endpoint, {"status": "COMPLETED"})
+        self.assertEqual(response.status_code, 200, response.data)
+        certificate = Certificate.objects.get(enrollment=self.enrollment)
+        url = reverse("formations:certificate", kwargs={"token": certificate.token})
+        self.assertTrue(url.startswith("/courses/certificates/"))
+        self.assertEqual(response.data["certificate"]["url"], url)
+        self.assertEqual(self.client.post(endpoint, {"status": "COMPLETED"}).status_code, 200)
+        self.assertEqual(Certificate.objects.count(), 1)
+        self.client.force_authenticate(self.student.user)
+        progress = self.client.get(f"/courses/api/enrollments/{self.enrollment.pk}/learning/").data
+        self.assertEqual(progress["progress_percent"], 100)
+        self.assertIsNone(progress["next_class"])
+        self.assertEqual(progress["certificate"]["url"], url)
+        self.client.force_authenticate(None)
+        with patch("formations.certificates.certificate_qr", wraps=certificate_qr) as qr:
+            response = self.client.get(url, secure=True)
+            self.assertContains(response, "Ada Learner")
+            self.assertContains(response, "Practical robotics")
+            self.assertNotContains(response, self.student.phone_number)
+            self.assertNotContains(response, "PRIVATE")
+            qr.assert_called_once_with(f"https://testserver{url}")
+        pdf = self.client.get(progress["certificate"]["download_url"], secure=True)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF-"))
+        self.assertTrue(pdf["Content-Disposition"].startswith("attachment;"))
+        self.assertIn(f"https://testserver{url}".encode(), pdf.content)
+        self.student.user.first_name = "Updated"
+        self.student.user.save()
+        self.assertContains(self.client.get(url), "Ada Learner")
+        self.assertEqual(self.client.get("/courses/certificates/00000000-0000-0000-0000-000000000000/").status_code, 404)
+
+    def test_single_group_auto_assignment_and_closed_groups(self):
+        season = Season.objects.create(formation=self.course, name="Single", starts_on=self.today, ends_on=self.today+timedelta(days=10), capacity=10, status="OPEN", created_by=self.staff)
+        group = SeasonGroup.objects.create(season=season, name="Only group", capacity=5)
+        self.client.force_authenticate(self.student.user)
+        response = self.client.post("/courses/api/enrollments/", {"season": season.pk}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["group"], group.pk)
+        group.status = "CANCELLED"
+        group.save()
+        self.client.force_authenticate(self.other.user)
+        response = self.client.post("/courses/api/enrollments/", {"season": season.pk, "group": group.pk}, format="json")
+        self.assertEqual(response.status_code, 400)
 
 
 class TeachingHoursTests(APITestCase):

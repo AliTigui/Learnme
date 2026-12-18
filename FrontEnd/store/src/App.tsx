@@ -4,6 +4,7 @@ import Modal from './components/Modal'
 import { useI18n } from './lib/i18n'
 import { SiteHeader, SiteFooter } from '../../shared/SiteChrome'
 import { getAccount, signOut } from '../../shared/account'
+import { PasswordChangeForm } from '../../shared/PasswordChange'
 import { currentLanguage, localized, translate, type Lang } from '../../shared/localizer'
 import { api, apiList, apiPage, downloadFile, imageUrl, login, paths } from './lib/api'
 import type {
@@ -19,6 +20,7 @@ type SaleLine = { product: Product; quantity: number; finalPrice: string; discou
 
 const homeHref = '/'
 const POS_PREFILL_KEY = 'learnme:pos-prefill'
+const emptyOrderFilters = { search: '', status: '', payment: '', fulfillment: '', from: '', to: '', sort: '-created_at' }
 
 function sharedWishlistToken(): string | null {
   const match = window.location.pathname.match(/\/store\/wishlist\/([^/]+)\/?$/)
@@ -168,8 +170,13 @@ function App() {
   const [facetCategories, setFacetCategories] = useState<FacetCategory[]>([])
   const [sales, setSales] = useState<Sale[]>([])
   const [customerSales, setCustomerSales] = useState<Sale[]>([])
+  const [orderFilters, setOrderFilters] = useState(emptyOrderFilters)
   const [customerQuotes, setCustomerQuotes] = useState<Proforma[]>([])
+  const [customerDocumentTab, setCustomerDocumentTab] = useState<'orders' | 'quotations'>(() => new URLSearchParams(window.location.search).get('documents') === 'quotations' ? 'quotations' : 'orders')
+  const [documentRefresh, setDocumentRefresh] = useState(0)
   const [loadingOrders, setLoadingOrders] = useState(false)
+  const [checkingOut, setCheckingOut] = useState(false)
+  const checkoutPending = useRef(false)
   const [customers, setCustomers] = useState<Customer[]>([])
   const [proformas, setProformas] = useState<Proforma[]>([])
   const [deliveries, setDeliveries] = useState<Sale[]>([])
@@ -326,7 +333,8 @@ function App() {
       const profile = await api<Customer>(paths.store('/me/'))
       setRole('customer')
       setCustomerProfile(profile)
-      setActiveCustomerView(new URLSearchParams(window.location.search).has('account') ? 'orders' : 'shop')
+      const accountView = new URLSearchParams(window.location.search).get('account')
+      setActiveCustomerView(accountView === 'cart' || accountView === 'account' || accountView === 'wishlist' ? accountView : accountView ? 'orders' : 'shop')
     } catch {
       setRole('guest')
       setCustomerProfile(null)
@@ -370,10 +378,17 @@ function App() {
       if (!active) return
       if (saleResult.status === 'fulfilled') setCustomerSales(saleResult.value)
       if (quoteResult.status === 'fulfilled') setCustomerQuotes(quoteResult.value)
+      if (saleResult.status === 'rejected' || quoteResult.status === 'rejected') setError('Could not refresh your documents. Please try again.')
       setLoadingOrders(false)
     })
     return () => { active = false }
-  }, [activeCustomerView, role])
+  }, [activeCustomerView, role, customerDocumentTab, documentRefresh])
+
+  useEffect(() => {
+    const refresh = () => setDocumentRefresh(value => value + 1)
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [])
 
   useEffect(() => {
     if (role !== 'staff' || activeStaffView !== 'kits') return
@@ -859,7 +874,6 @@ function App() {
         method: 'POST',
         body: JSON.stringify({
           customer_id: proformaCustomer ? Number(proformaCustomer) : undefined,
-          valid_until: String(form.get('valid_until') || '') || null,
           note: String(form.get('note') || ''),
           items: proformaLines.map((line) => ({ product_id: line.product.id, quantity: line.quantity, final_unit_price: line.finalPrice })),
         }),
@@ -894,6 +908,7 @@ function App() {
 
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (checkoutPending.current) return
     const form = new FormData(event.currentTarget)
     const fulfillment = String(form.get('fulfillment_method') || 'IN_STORE')
     const delivery = {
@@ -904,6 +919,9 @@ function App() {
       wilaya: String(form.get('wilaya') || ''),
       provider: String(form.get('provider') || 'IN_HOUSE'),
     }
+    checkoutPending.current = true
+    setCheckingOut(true)
+    setError('')
     try {
       const sale = await api<Sale>(paths.store('/cart/checkout/'), {
         method: 'POST', body: JSON.stringify({ fulfillment_method: fulfillment, delivery: fulfillment === 'DELIVERY' ? delivery : undefined, customer_note: String(form.get('customer_note') || '') }),
@@ -911,8 +929,11 @@ function App() {
       setActiveCustomerView('orders')
       setCart(null)
       await Promise.all([refreshCart(), refreshProducts()])
-      setNotice(`Order ${sale.reference} submitted. The Learn Me team will contact you to arrange payment and fulfilment.`)
+      setNotice(fulfillment === 'IN_STORE'
+        ? `Order ${sale.reference} submitted for collection from the store. Our team will contact you to arrange pickup and payment.`
+        : `Order ${sale.reference} submitted. The Learn Me team will contact you to arrange payment and delivery.`)
     } catch (checkoutError) { setError(getError(checkoutError)) }
+    finally { checkoutPending.current = false; setCheckingOut(false) }
   }
 
   async function createCustomerProforma() {
@@ -1220,7 +1241,7 @@ function App() {
   }
 
   function StaffProformas() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">QUOTATIONS & PROFORMA</span><h1>Proforma documents</h1><p>Prepare a quotation for a customer, agree the product prices, and download it as a PDF.</p></div><button className="button button-primary" type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>Create proforma <span>＋</span></button></div><section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">DOCUMENT REGISTER</span><h2>{proformas.length} quotations</h2></div><span className="mini-pill">PDF READY</span></div>{proformas.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Issued</th><th>Valid until</th><th>Amount</th><th>Status</th><th>Document</th></tr></thead><tbody>{proformas.map((quote) => <tr key={quote.id}><td className="reference-cell">{quote.reference}</td><td>{quote.customer_name}</td><td>{dateLabel(quote.created_at)}</td><td>{dateLabel(quote.valid_until)}</td><td className="amount-cell">{money(quote.total)}</td><td><StatusPill value={quote.status} /></td><td><button className="table-text-action" type="button" onClick={() => void downloadProforma(quote)}>Download PDF ↓</button></td></tr>)}</tbody></table></div> : <EmptyState title="No proforma documents" detail="Create a quotation for a customer. It will be saved here for future reference." />}</section></>
+    return <><div className="page-heading-row"><div><span className="page-kicker">QUOTATIONS & PROFORMA</span><h1>Proforma documents</h1><p>Prepare a quotation for a customer, agree the product prices, and download it as a PDF.</p></div><button className="button button-primary" type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>Create proforma <span>＋</span></button></div><section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">DOCUMENT REGISTER</span><h2>{proformas.length} quotations</h2></div><span className="mini-pill">PDF READY</span></div><p className="quotation-help">Valid while all product prices match the prices saved in the quotation.</p>{proformas.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Created</th><th>Amount</th><th>Validity</th><th>Document</th></tr></thead><tbody>{proformas.map(quote => <tr key={quote.id}><td className="reference-cell">{quote.reference}</td><td>{quote.customer_name}</td><td>{dateLabel(quote.created_at)}</td><td className="amount-cell">{money(quote.total)}</td><td><StatusPill value={quote.status} /></td><td><div className="invoice-actions"><a className="table-text-action" href={quote.document_url} target="_blank" rel="noopener noreferrer">View ↗</a><button className="table-text-action" type="button" onClick={() => void downloadProforma(quote)}>Download ↓</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No proforma documents" detail="Create a quotation for a customer. It will be saved here for future reference." />}</section></>
   }
 
   function StaffKits() {
@@ -1233,7 +1254,37 @@ function App() {
   }
 
   function CustomerCart() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">YOUR SELECTION</span><h1>Shopping cart</h1><p>Review quantities and submit your order request. Payment is arranged offline with our team.</p></div><button className="button button-secondary" type="button" onClick={() => setActiveCustomerView('shop')}>Continue shopping <span>↗</span></button></div><div className="cart-layout"><section className="panel-card cart-items-panel"><div className="panel-title-row"><div><span className="panel-kicker">CART ITEMS</span><h2>{cart?.item_count ?? 0} products</h2></div></div>{cart?.items?.length ? cart.items.map((item) => <div className="cart-item-row" key={item.id}><ProductVisual product={item.product} /><div className="cart-item-info"><strong>{localized(item.product, 'name', lang)}</strong><small>{item.product.reference} · {money(item.product.price)} each</small><button className="table-text-action" type="button" onClick={() => void removeCartItem(item.id)}>Remove</button></div><div className="quantity-control"><button type="button" onClick={() => void setCartQuantity(item.id, item.quantity - 1)} aria-label="Decrease quantity">−</button><span>{item.quantity}</span><button type="button" onClick={() => void setCartQuantity(item.id, item.quantity + 1)} aria-label="Increase quantity">＋</button></div><strong className="cart-line-total">{money(item.line_total)}</strong></div>) : <EmptyState title="Your cart is empty" detail="Browse the catalogue and add products that you need." action={<button className="text-button" type="button" onClick={() => setActiveCustomerView('shop')}>Explore products →</button>} />}</section><form className="panel-card checkout-panel" onSubmit={(event) => void checkout(event)}><span className="panel-kicker">ORDER REQUEST</span><h2>Checkout details</h2><div className="order-total"><span>Subtotal</span><strong>{money(cartSubtotal)}</strong></div><label className="field-label">How would you like to receive it?<select name="fulfillment_method" value={checkoutFulfillment} onChange={(event) => setCheckoutFulfillment(event.target.value as 'IN_STORE' | 'DELIVERY')}><option value="IN_STORE">Collect from the store</option><option value="DELIVERY">Delivery</option></select></label>{checkoutFulfillment === 'DELIVERY' && <div className="checkout-delivery-fields"><label className="field-label">Recipient name<input name="recipient_name" placeholder="Full name" required /></label><label className="field-label">Phone number<input name="phone" placeholder="05 xx xx xx xx" required /></label><label className="field-label">Address<input name="address_line" placeholder="Street, building, details" required /></label><div className="form-two-col"><label className="field-label">City<input name="city" placeholder="City" required /></label><label className="field-label">Wilaya<input name="wilaya" placeholder="Wilaya" required /></label></div><label className="field-label">Delivery service<select name="provider"><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other carrier</option></select></label></div>}<label className="field-label">Order note<textarea name="customer_note" rows={3} placeholder="Any details our team should know?" /></label><button className="button button-primary full-button" type="submit" disabled={!cart?.items.length}>Submit order request <span>→</span></button><button className="button button-secondary full-button" type="button" disabled={!cart?.items.length} onClick={() => void createCustomerProforma()}>Download proforma PDF <span>↓</span></button><p className="form-hint">No online payment is collected. Our team will contact you to confirm the order, payment, and delivery.</p></form></div></>
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">YOUR SELECTION</span><h1>Shopping cart</h1><p>Review quantities and submit your order request. Payment is arranged offline with our team.</p></div><button className="button button-secondary" type="button" onClick={() => setActiveCustomerView('shop')}>Continue shopping <span>↗</span></button></div>
+      <div className="cart-layout">
+        <section className="panel-card cart-items-panel">
+          <div className="panel-title-row"><div><span className="panel-kicker">CART ITEMS</span><h2>{cart?.item_count ?? 0} products</h2></div></div>
+          {cart?.items?.length ? cart.items.map(item => <div className="cart-item-row" key={item.id}>
+            <ProductVisual product={item.product} />
+            <div className="cart-item-info"><strong>{localized(item.product, 'name', lang)}</strong><small>{item.product.reference} · {money(item.product.price)} each</small><button className="table-text-action" type="button" disabled={checkingOut} onClick={() => void removeCartItem(item.id)}>Remove</button></div>
+            <div className="quantity-control"><button type="button" disabled={checkingOut} onClick={() => void setCartQuantity(item.id, item.quantity - 1)} aria-label="Decrease quantity">−</button><span>{item.quantity}</span><button type="button" disabled={checkingOut} onClick={() => void setCartQuantity(item.id, item.quantity + 1)} aria-label="Increase quantity">＋</button></div><strong className="cart-line-total">{money(item.line_total)}</strong>
+          </div>) : <EmptyState title="Your cart is empty" detail="Browse the catalogue and add products that you need." action={<button className="text-button" type="button" onClick={() => setActiveCustomerView('shop')}>Explore products →</button>} />}
+        </section>
+        <form className="panel-card checkout-panel" onSubmit={event => void checkout(event)}>
+          <span className="panel-kicker">ORDER REQUEST</span><h2>Checkout details</h2>
+          <div className="order-total"><span>Subtotal</span><strong>{money(cartSubtotal)}</strong></div>
+          <fieldset className="checkout-fields" disabled={checkingOut}>
+            <label className="field-label">How would you like to receive it?<select name="fulfillment_method" value={checkoutFulfillment} onChange={event => setCheckoutFulfillment(event.target.value as 'IN_STORE' | 'DELIVERY')}><option value="IN_STORE">Collect from the store</option><option value="DELIVERY">Delivery</option></select></label>
+            {checkoutFulfillment === 'DELIVERY' ? <div className="checkout-delivery-fields">
+              <label className="field-label">Recipient name<input name="recipient_name" placeholder="Full name" required /></label>
+              <label className="field-label">Phone number<input name="phone" placeholder="05 xx xx xx xx" required /></label>
+              <label className="field-label">Address<input name="address_line" placeholder="Street, building, details" required /></label>
+              <div className="form-two-col"><label className="field-label">City<input name="city" placeholder="City" required /></label><label className="field-label">Wilaya<input name="wilaya" placeholder="Wilaya" required /></label></div>
+              <label className="field-label">Delivery service<select name="provider"><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other carrier</option></select></label>
+            </div> : <p className="pickup-note">Collect your order from the store. No delivery address or shipping fee is needed.</p>}
+            <label className="field-label">Order note<textarea name="customer_note" rows={3} placeholder="Any details our team should know?" /></label>
+            <button className="button button-primary full-button" type="submit" disabled={!cart?.items.length}>{checkingOut ? 'Submitting…' : 'Submit order request'} <span>→</span></button>
+            <button className="button button-secondary full-button" type="button" disabled={!cart?.items.length} onClick={() => void createCustomerProforma()}>Download proforma PDF <span>↓</span></button>
+          </fieldset>
+          <p className="form-hint">No online payment is collected. Our team will contact you to confirm the order, payment, and collection or delivery.</p>
+        </form>
+      </div>
+    </>
   }
 
   function CustomerWishlist() {
@@ -1354,11 +1405,72 @@ function App() {
   }
 
   function CustomerOrders() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">YOUR ACTIVITY</span><h1>Orders & quotations</h1><p>Track your orders and download previously created proforma documents.</p></div></div><section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">ORDER HISTORY</span><h2>Your orders</h2></div></div>{loadingOrders ? <div className="loading-state">Loading your orders…</div> : customerSales.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Created</th><th>Items</th><th>Total</th><th>Payment</th><th>Order status</th><th>Invoice</th></tr></thead><tbody>{customerSales.map((sale) => <tr key={sale.id}><td className="reference-cell">{sale.reference}</td><td>{dateLabel(sale.created_at)}</td><td>{sale.items.reduce((sum, item) => sum + item.quantity, 0)}</td><td>{money(sale.total)}</td><td><StatusPill value={sale.payment_status} /></td><td><StatusPill value={sale.status} /></td><td><button className="table-text-action" type="button" onClick={() => void downloadInvoice(sale)}>PDF ↓</button></td></tr>)}</tbody></table></div> : <EmptyState title="No orders yet" detail="When you submit an order request, it will appear here." />}</section><section className="panel-card table-panel customer-quotes-panel"><div className="panel-title-row"><div><span className="panel-kicker">DOCUMENTS</span><h2>Proforma quotations</h2></div></div>{customerQuotes.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Created</th><th>Valid until</th><th>Total</th><th>Status</th><th>PDF</th></tr></thead><tbody>{customerQuotes.map((quote) => <tr key={quote.id}><td className="reference-cell">{quote.reference}</td><td>{dateLabel(quote.created_at)}</td><td>{dateLabel(quote.valid_until)}</td><td>{money(quote.total)}</td><td><StatusPill value={quote.status} /></td><td><button className="table-text-action" type="button" onClick={() => void downloadProforma(quote)}>Download ↓</button></td></tr>)}</tbody></table></div> : <div className="soft-empty">No proforma quotations have been created yet.</div>}</section></>
+    const selectTab = (tab: 'orders' | 'quotations') => {
+      setCustomerDocumentTab(tab)
+      const url = new URL(window.location.href)
+      url.searchParams.set('documents', tab)
+      window.history.replaceState(window.history.state, '', url)
+    }
+    const updateFilter = (key: keyof typeof emptyOrderFilters, value: string) => setOrderFilters(filters => ({ ...filters, [key]: value }))
+    const itemCount = (sale: Sale) => sale.items.reduce((sum, item) => sum + item.quantity, 0)
+    const query = orderFilters.search.trim().toLocaleLowerCase()
+    const visibleOrders = customerSales.filter(sale => {
+      const created = new Date(sale.created_at).getTime()
+      return (!query || [sale.reference, ...sale.items.flatMap(item => [item.product_name, item.product_reference, localized(item, 'product_name', lang)])].some(value => value.toLocaleLowerCase().includes(query)))
+        && (!orderFilters.status || sale.status === orderFilters.status)
+        && (!orderFilters.payment || sale.payment_status === orderFilters.payment)
+        && (!orderFilters.fulfillment || sale.fulfillment_method === orderFilters.fulfillment)
+        && (!orderFilters.from || created >= new Date(`${orderFilters.from}T00:00:00`).getTime())
+        && (!orderFilters.to || created <= new Date(`${orderFilters.to}T23:59:59.999`).getTime())
+    }).sort((a, b) => {
+      const descending = orderFilters.sort.startsWith('-')
+      const field = orderFilters.sort.replace(/^-/, '')
+      const value = (sale: Sale) => field === 'items' ? itemCount(sale) : field === 'total' ? Number(sale.total) : new Date(sale.created_at).getTime()
+      return (value(a) - value(b)) * (descending ? -1 : 1) || b.id - a.id
+    })
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">YOUR ACTIVITY</span><h1>Orders & quotations</h1><p>Track your orders and download previously created proforma documents.</p></div><button className="button button-secondary" type="button" disabled={loadingOrders} onClick={() => setDocumentRefresh(value => value + 1)}>Refresh documents</button></div>
+      <div className="customer-document-tabs" role="tablist" aria-label={translate('Orders & quotations')} onKeyDown={event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        const tab = event.key === 'Home' ? 'orders' : event.key === 'End' ? 'quotations' : customerDocumentTab === 'orders' ? 'quotations' : 'orders'
+        selectTab(tab)
+        document.getElementById(`customer-${tab}-tab`)?.focus()
+      }}>
+        <button type="button" role="tab" id="customer-orders-tab" aria-controls="customer-orders-panel" aria-selected={customerDocumentTab === 'orders'} tabIndex={customerDocumentTab === 'orders' ? 0 : -1} onClick={() => selectTab('orders')}>Orders <span>{customerSales.length}</span></button>
+        <button type="button" role="tab" id="customer-quotations-tab" aria-controls="customer-quotations-panel" aria-selected={customerDocumentTab === 'quotations'} tabIndex={customerDocumentTab === 'quotations' ? 0 : -1} onClick={() => selectTab('quotations')}>Proforma quotations <span>{customerQuotes.length}</span></button>
+      </div>
+      {customerDocumentTab === 'orders' ? <section className="panel-card table-panel customer-orders-panel" id="customer-orders-panel" role="tabpanel" aria-labelledby="customer-orders-tab">
+        <div className="panel-title-row"><div><span className="panel-kicker">ORDER HISTORY</span><h2>Your orders</h2></div></div>
+        <div className="order-filters">
+          <label className="field-label order-search">Search orders<input type="search" value={orderFilters.search} onChange={event => updateFilter('search', event.target.value)} placeholder="Order reference or product" /></label>
+          <label className="field-label">Order status<select value={orderFilters.status} onChange={event => updateFilter('status', event.target.value)}><option value="">All statuses</option><option value="CONFIRMED">Confirmed</option><option value="COMPLETED">Completed</option><option value="RETURNED">Returned</option><option value="CANCELLED">Cancelled</option></select></label>
+          <label className="field-label">Payment<select value={orderFilters.payment} onChange={event => updateFilter('payment', event.target.value)}><option value="">All payments</option><option value="UNPAID">Unpaid</option><option value="PARTIAL">Partially paid</option><option value="PAID">Paid</option><option value="REFUNDED">Refunded</option></select></label>
+          <label className="field-label">Fulfilment<select value={orderFilters.fulfillment} onChange={event => updateFilter('fulfillment', event.target.value)}><option value="">All fulfilment methods</option><option value="IN_STORE">Collect from the store</option><option value="DELIVERY">Delivery</option></select></label>
+          <label className="field-label">From date<input type="date" value={orderFilters.from} max={orderFilters.to || undefined} onChange={event => updateFilter('from', event.target.value)} /></label>
+          <label className="field-label">To date<input type="date" value={orderFilters.to} min={orderFilters.from || undefined} onChange={event => updateFilter('to', event.target.value)} /></label>
+          <label className="field-label">Sort orders<select value={orderFilters.sort} onChange={event => updateFilter('sort', event.target.value)}><option value="-created_at">Newest first</option><option value="created_at">Oldest first</option><option value="-items">Items: most first</option><option value="items">Items: fewest first</option><option value="-total">Total: highest first</option><option value="total">Total: lowest first</option></select></label>
+          <button className="button button-secondary" type="button" onClick={() => setOrderFilters(emptyOrderFilters)}>Clear filters</button>
+        </div>
+        <p className="order-results" role="status">{visibleOrders.length} / {customerSales.length} <span>orders shown</span></p>
+        {loadingOrders ? <div className="loading-state">Loading your orders…</div> : visibleOrders.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Created</th><th>Items</th><th>Total</th><th>Fulfilment</th><th>Payment</th><th>Order status</th><th>Invoice</th></tr></thead><tbody>{visibleOrders.map(sale => <tr key={sale.id}>
+          <td className="reference-cell">{sale.reference}</td><td>{dateLabel(sale.created_at)}</td><td>{itemCount(sale)}</td><td>{money(sale.total)}</td><td>{sale.fulfillment_method === 'DELIVERY' ? 'Delivery' : 'Collect from the store'}</td><td><StatusPill value={sale.payment_status} /></td><td><StatusPill value={sale.status} /></td>
+          <td><div className="invoice-actions"><a className="table-text-action" href={sale.invoice_url} target="_blank" rel="noopener noreferrer">View ↗</a><button className="table-text-action" type="button" onClick={() => void downloadInvoice(sale)}>Download ↓</button></div></td>
+        </tr>)}</tbody></table></div> : customerSales.length ? <EmptyState title="No matching orders" detail="Try changing or clearing your filters." /> : <EmptyState title="No orders yet" detail="When you submit an order request, it will appear here." />}
+      </section> : <section className="panel-card table-panel customer-quotes-panel" id="customer-quotations-panel" role="tabpanel" aria-labelledby="customer-quotations-tab">
+        <div className="panel-title-row"><div><span className="panel-kicker">DOCUMENTS</span><h2>Proforma quotations</h2></div></div>
+        <p className="quotation-help">Valid while all product prices match the prices saved in the quotation.</p>
+        {loadingOrders ? <div className="loading-state">Loading quotations…</div> : customerQuotes.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Created</th><th>Items</th><th>Total</th><th>Validity</th><th>Document</th></tr></thead><tbody>{customerQuotes.map(quote => <tr key={quote.id}>
+          <td className="reference-cell">{quote.reference}</td><td>{dateLabel(quote.created_at)}</td><td>{quote.items.reduce((sum, item) => sum + item.quantity, 0)}</td><td>{money(quote.total)}</td>
+          <td><StatusPill value={quote.status} />{quote.status === 'INVALID' && <small className="quotation-price-change">Product prices changed</small>}</td>
+          <td><div className="invoice-actions"><a className="table-text-action" href={quote.document_url} target="_blank" rel="noopener noreferrer">View ↗</a><button className="table-text-action" type="button" onClick={() => void downloadProforma(quote)}>Download ↓</button></div></td>
+        </tr>)}</tbody></table></div> : <div className="soft-empty">No proforma quotations have been created yet.</div>}
+      </section>}
+    </>
   }
 
   function CustomerAccount() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">YOUR LEARN ME ACCOUNT</span><h1>Account details</h1><p>Your contact details are used to confirm orders and arrange delivery.</p></div></div><section className="panel-card account-card"><div className="customer-avatar account-avatar">{initials(customerProfile ? normalName(customerProfile) : 'Learn Me')}</div><div><span className="panel-kicker">{customerProfile?.customer_type === 'COMPANY' ? 'BUSINESS ACCOUNT' : 'CUSTOMER ACCOUNT'}</span><h2>{customerProfile ? normalName(customerProfile) : 'Customer'}</h2><p>{customerProfile?.email}</p><p>{customerProfile?.phone}</p><small>@{customerProfile?.username}</small></div><div className="account-actions"><button className="button button-secondary" type="button" onClick={() => void handleLogout()}>Sign out</button></div></section><div className="info-callout"><span>i</span><p>For changes to your contact information, saved addresses, or business details, contact our team at <a href={`mailto:${contacts.email}`}>{contacts.email}</a> or call {contacts.phone}.</p></div></>
+    return <><div className="page-heading-row"><div><span className="page-kicker">YOUR LEARN ME ACCOUNT</span><h1>Account details</h1><p>Your contact details are used to confirm orders and arrange delivery.</p></div></div><section className="panel-card account-card"><div className="customer-avatar account-avatar">{initials(customerProfile ? normalName(customerProfile) : 'Learn Me')}</div><div><span className="panel-kicker">{customerProfile?.customer_type === 'COMPANY' ? 'BUSINESS ACCOUNT' : 'CUSTOMER ACCOUNT'}</span><h2>{customerProfile ? normalName(customerProfile) : 'Customer'}</h2><p>{customerProfile?.email}</p><p>{customerProfile?.phone}</p><small>@{customerProfile?.username}</small></div><div className="account-actions"><button className="button button-secondary" type="button" onClick={() => void handleLogout()}>Sign out</button></div></section><PasswordChangeForm /><div className="info-callout"><span>i</span><p>For changes to your contact information, saved addresses, or business details, contact our team at <a href={`mailto:${contacts.email}`}>{contacts.email}</a> or call {contacts.phone}.</p></div></>
   }
 
   function CustomerArea() {
@@ -1554,7 +1666,10 @@ function App() {
       {customerHistory && <Modal title="Customer history" subtitle={normalName(customerHistory.customer)} onClose={() => setCustomerHistory(null)} wide><div className="history-metrics"><div><small>Total purchases</small><strong>{customerHistory.history.summary.sale_count}</strong></div><div><small>Value</small><strong>{money(customerHistory.history.summary.total_value)}</strong></div><div><small>Outstanding</small><strong>{money(customerHistory.history.summary.outstanding)}</strong></div><div><small>Returned</small><strong>{customerHistory.history.summary.returned_count}</strong></div></div><div className="customer-history-contact"><span>{customerHistory.customer.email}</span><span>{customerHistory.customer.phone}</span><span>@{customerHistory.customer.username}</span></div><h3 className="modal-section-title">Purchase history</h3>{customerHistory.history.sales.length ? customerHistory.history.sales.slice(0, 12).map((sale) => <div className="history-row" key={sale.id}><span><strong>{sale.reference} · {money(sale.total)}</strong><small>{dateLabel(sale.created_at)} · {sale.items.map((item) => `${item.quantity}× ${localized(item, 'product_name', lang)}`).join(', ')}</small></span><StatusPill value={sale.status} /></div>) : <p className="muted-copy">No sales for this customer yet.</p>}<h3 className="modal-section-title">Frequently purchased</h3>{customerHistory.history.top_products.map((product) => <div className="history-row" key={product.product_reference}><span><strong>{localized(product, 'product_name', lang)}</strong><small>{product.product_reference}</small></span><span>{product.units} units · {money(product.spend)}</span></div>)}</Modal>}
       {saleFocus && <Modal title={`Sale ${saleFocus.reference}`} subtitle={`${saleFocus.customer_name || 'Walk-in customer'} · ${dateTimeLabel(saleFocus.created_at)}`} onClose={() => setSaleFocus(null)} wide><div className="sale-detail-summary"><div><small>Sale total</small><strong>{money(saleFocus.total)}</strong></div><div><small>Paid</small><strong>{money(saleFocus.amount_paid)}</strong></div><div><small>Balance due</small><strong>{money(saleFocus.balance_due)}</strong></div><div><small>Status</small><StatusPill value={saleFocus.status} /></div></div><h3 className="modal-section-title">Items</h3>{saleFocus.items.map((item) => <div className="history-row" key={item.id}><span><strong>{localized(item, 'product_name', lang)}</strong><small>{item.product_reference} · {item.quantity} × {money(item.final_unit_price)}</small></span><b>{money(item.line_total)}</b></div>)}{saleFocus.delivery && <><h3 className="modal-section-title">Delivery</h3><div className="delivery-detail-card"><span>{saleFocus.delivery.recipient_name} · {saleFocus.delivery.phone}</span><span>{saleFocus.delivery.address_line}, {saleFocus.delivery.city}, {saleFocus.delivery.wilaya}</span><StatusPill value={saleFocus.delivery.status} /></div></>}<h3 className="modal-section-title">Cash payments</h3>{saleFocus.payments.map((payment) => <div className="history-row" key={payment.id}><span><strong>{money(payment.amount)}</strong><small>{payment.note || 'Cash received'} · {dateTimeLabel(payment.received_at)}</small></span></div>)}{Number(saleFocus.balance_due) > 0 && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <form className="payment-capture-form" onSubmit={(event) => void recordPayment(event)}><h3>Record cash received</h3><label className="field-label">Amount (DA)<input name="amount" type="number" min="0.01" max={saleFocus.balance_due} step="0.01" required /></label><label className="field-label">Note<input name="note" placeholder="Cash payment / instalment..." /></label><button className="button button-primary" type="submit">Save payment <span>✓</span></button></form>}<div className="modal-action-row"><button className="button button-secondary" type="button" onClick={() => void downloadInvoice(saleFocus)}>Download invoice PDF ↓</button>{role === 'staff' && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <button className="return-button" type="button" onClick={() => void returnSale(saleFocus)}>Register return ↶</button>}</div></Modal>}
       {customerCreateOpen && <Modal title="Create customer account" subtitle="The customer can use these details to sign in to the store." onClose={() => setCustomerCreateOpen(false)}><form className="stack-form" onSubmit={(event) => void createCustomer(event)}><div className="form-two-col"><label className="field-label">First name<input name="first_name" required /></label><label className="field-label">Last name<input name="last_name" required /></label></div><label className="field-label">Username<input name="username" required /></label><label className="field-label">Email<input name="email" type="email" required /></label><label className="field-label">Phone number<input name="phone" required /></label><label className="field-label">Customer type<select name="customer_type"><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option></select></label><label className="field-label">Company name<input name="company_name" /></label><label className="field-label">Temporary password<input name="password" type="password" minLength={8} required /></label><button className="button button-primary full-button" type="submit">Create customer <span>✓</span></button></form></Modal>}
-      {proformaCreateOpen && <Modal title="Create proforma" subtitle="Select the customer and the products to include in the quotation." onClose={() => setProformaCreateOpen(false)} wide><div className="proforma-builder"><label className="field-label">Customer<select value={proformaCustomer} onChange={(event) => setProformaCustomer(event.target.value)}><option value="">Choose customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)}</option>)}</select></label><label className="field-label">Add products<select defaultValue="" onChange={(event) => { const product = products.find((item) => String(item.id) === event.target.value); if (product && !proformaLines.some((line) => line.product.id === product.id)) setProformaLines((current) => [...current, { product, quantity: 1, finalPrice: String(product.price), discountReason: '' }]); event.currentTarget.value = '' }}><option value="">Choose a product to add</option>{products.map((product) => <option value={product.id} key={product.id}>{localized(product, 'name', lang)} · {product.reference}</option>)}</select></label><div className="pos-line-list">{proformaLines.map((line) => <div className="pos-line" key={line.product.id}><div><strong>{localized(line.product, 'name', lang)}</strong><small>{line.product.reference}</small></div><div className="pos-line-controls"><label>Qty<input type="number" min="1" max={line.product.quantity} value={line.quantity} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, quantity: Math.max(1, Number(event.target.value)) } : item))} /></label><label>Agreed price<input type="number" min="0" step="0.01" value={line.finalPrice} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, finalPrice: event.target.value } : item))} /></label><button type="button" onClick={() => setProformaLines((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div></div>)}</div><form className="stack-form" onSubmit={(event) => void createProforma(event)}><div className="form-two-col"><label className="field-label">Valid until<input type="date" name="valid_until" /></label><label className="field-label">Quotation total<strong className="builder-total">{money(proformaLines.reduce((sum, line) => sum + Number(line.finalPrice || 0) * line.quantity, 0))}</strong></label></div><label className="field-label">Notes<textarea name="note" rows={2} placeholder="Quotation notes..." /></label><button className="button button-primary full-button" type="submit" disabled={!proformaLines.length || !proformaCustomer}>Create and download PDF <span>↓</span></button></form></div></Modal>}
+      {proformaCreateOpen && <Modal title="Create proforma" subtitle="Select the customer and the products to include in the quotation." onClose={() => setProformaCreateOpen(false)} wide><div className="proforma-builder"><label className="field-label">Customer<select value={proformaCustomer} onChange={(event) => setProformaCustomer(event.target.value)}><option value="">Choose customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)}</option>)}</select></label><label className="field-label">Add products<select defaultValue="" onChange={(event) => { const product = products.find((item) => String(item.id) === event.target.value); if (product && !proformaLines.some((line) => line.product.id === product.id)) setProformaLines((current) => [...current, { product, quantity: 1, finalPrice: String(product.price), discountReason: '' }]); event.currentTarget.value = '' }}><option value="">Choose a product to add</option>{products.map((product) => <option value={product.id} key={product.id}>{localized(product, 'name', lang)} · {product.reference}</option>)}</select></label><div className="pos-line-list">{proformaLines.map((line) => <div className="pos-line" key={line.product.id}><div><strong>{localized(line.product, 'name', lang)}</strong><small>{line.product.reference}</small></div><div className="pos-line-controls"><label>Qty<input type="number" min="1" max={line.product.quantity} value={line.quantity} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, quantity: Math.max(1, Number(event.target.value)) } : item))} /></label><label>Agreed price<input type="number" min="0" step="0.01" value={line.finalPrice} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, finalPrice: event.target.value } : item))} /></label><button type="button" onClick={() => setProformaLines((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div></div>)}</div><form className="stack-form" onSubmit={(event) => void createProforma(event)}>
+        <p className="quotation-help">Valid while all product prices match the prices saved in the quotation.</p>
+        <label className="field-label">Quotation total<strong className="builder-total">{money(proformaLines.reduce((sum, line) => sum + Number(line.finalPrice || 0) * line.quantity, 0))}</strong></label>
+        <label className="field-label">Notes<textarea name="note" rows={2} placeholder="Quotation notes..." /></label><button className="button button-primary full-button" type="submit" disabled={!proformaLines.length || !proformaCustomer}>Create and download PDF <span>↓</span></button></form></div></Modal>}
       <button className="floating-help" type="button" onClick={() => window.location.href = `mailto:${contacts.email}`} aria-label="Contact Learn Me">?</button>
     </div>
   )

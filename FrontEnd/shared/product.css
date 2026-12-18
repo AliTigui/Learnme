@@ -641,3 +641,10 @@ html[data-theme="dark"] body .metric-icon.orange { background: #3a2d1a; color: #
 html[data-theme="dark"] body .metric-icon.blue { background: #18323c; color: #7ecde0; }
 html[data-theme="dark"] body .metric-icon.green { background: #18342a; color: #7ed9a8; }
 html[data-theme="dark"] body .metric-icon.purple { background: #2a2540; color: #b7a8ee; }
+
+/* Student account and application forms. */
+html[data-theme="dark"] body .formations-product :is(.portal-stats > div, .profile-strip, .apply-summary, .choice-list, .modal-actions, .modal-form, .form-two, .form-three) { background: #142229; border-color: #2c4049; color: var(--ink); }
+html[data-theme="dark"] body .formations-product :is(.portal-tabs, .portal-tabs button, .choice-list label, .apply-summary span, .profile-strip span, .portal-stats small) { border-color: #2c4049; color: var(--muted); }
+html[data-theme="dark"] body .formations-product :is(.apply-summary b, .portal-stats b, .application-info b, .saved-item b) { color: var(--ink); }
+html[data-theme="dark"] body .formations-product .portal-tabs button.active { color: #85cad8; border-color: #85cad8; }
+html[data-theme="dark"] body .formations-product :is(.icon-btn, .choice-list label:hover) { background: #1a2c34; border-color: #38515e; color: var(--ink); }

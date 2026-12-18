@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Certificate of completion — {{ certificate.student_name }}</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('learnme:theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:32px 18px;background:#f1f6f7;color:#143e51;font:16px/1.6 Arial,sans-serif}main{max-width:1050px;margin:auto}nav{display:flex;justify-content:space-between;gap:16px;margin-bottom:24px}a{color:#075477}.download{padding:10px 18px;border-radius:6px;background:#075477;color:white;text-decoration:none}.certificate{padding:44px;border:3px solid #226579;background:white;text-align:center}.brand{font-weight:800;letter-spacing:5px}.verified{display:inline-block;padding:5px 14px;border-radius:30px;background:#e4f4ec;color:#206747;font-size:13px}h1{font-size:clamp(25px,5vw,42px);line-height:1.2}h2{font-size:clamp(23px,4vw,34px);margin:20px 0;overflow-wrap:anywhere}.course{font-size:24px;font-weight:700}.muted{color:#526c78}.verification{display:flex;align-items:center;gap:24px;text-align:left;border-top:1px solid #c5d9df;margin-top:30px;padding-top:24px}.verification svg{display:block;width:112px;height:112px}.verification>div{min-width:0}.verification a,.certificate-id{overflow-wrap:anywhere;font-size:12px}
+    @media screen{html[data-theme="dark"]{color-scheme:dark}html[data-theme="dark"] body{background:#0f1c22;color:#d6e6eb}html[data-theme="dark"] .certificate{background:#142229;border-color:#3d7e8e}html[data-theme="dark"] .muted{color:#a1b5bf}html[data-theme="dark"] a{color:#85cad8}html[data-theme="dark"] .download{background:#25839a;color:white}html[data-theme="dark"] .verified{background:#153028;color:#9fe0bd}}
+    @media(max-width:600px){body{padding:20px 12px}.certificate{padding:24px 16px}.verification{flex-direction:column;text-align:center}.course{font-size:20px}}
+    @media print{@page{size:A4 landscape;margin:12mm}body{padding:0;background:white}nav{display:none}.certificate{padding:20px}.verification{break-inside:avoid}}
+  </style>
+</head>
+<body><main>
+  <nav><a href="/courses/?account=1">My learning</a><a class="download" href="{{ download_url }}">Download PDF</a></nav>
+  <article class="certificate">
+    <div class="brand">LEARN ME</div>
+    <h1>Certificate of completion</h1>
+    <span class="verified">Verified certificate</span>
+    <p class="muted">This certifies that</p>
+    <h2>{{ certificate.student_name }}</h2>
+    <p class="muted">has successfully completed</p>
+    <p class="course">{{ certificate.course_title }}</p>
+    <p>{{ certificate.season_name }}{% if certificate.group_name %} · {{ certificate.group_name }}{% endif %}</p>
+    <p>{{ certificate.starts_on|date:"d M Y" }} — {{ certificate.ends_on|date:"d M Y" }}</p>
+    <p class="muted">Issued {{ certificate.issued_at|date:"d M Y" }}</p>
+    <section class="verification">
+      <a href="{{ certificate_url }}" aria-label="Verify certificate">{{ qr_svg|safe }}</a>
+      <div><strong>Verify this certificate</strong><p class="muted">Scan this QR code to open this certificate on the Learn Me website.</p><a href="{{ certificate_url }}">{{ certificate_url }}</a><p class="certificate-id">Certificate ID: {{ certificate.token }}</p></div>
+    </section>
+  </article>
+</main></body></html>

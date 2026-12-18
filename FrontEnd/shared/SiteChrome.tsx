@@ -6,6 +6,7 @@ import type { Lang } from './localizer'
 import { translate } from './localizer'
 import { getStoredTheme, initTheme, setStoredTheme } from './theme'
 import type { Theme } from './theme'
+import { PasswordChangeDialog } from './PasswordChange'
 
 initTheme()
 
@@ -28,6 +29,7 @@ export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff 
 }) {
   const [menu, setMenu] = useState(false)
   const [accountMenu, setAccountMenu] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const [account, setAccount] = useState<SiteAccount>(guestAccount)
   const [theme, setTheme] = useState<Theme>(() => getStoredTheme())
   const [error, setError] = useState('')
@@ -81,6 +83,7 @@ export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff 
               {account.is_staff || staff
                 ? workspaces.map(([href, en, ar]) => <a key={href} href={href}>{tr(en, ar)}</a>)
                 : <><a href="/courses/?account=1">{tr('My learning', 'تعلمي')}</a><a href="/store/?account=1">{tr('My purchases', 'مشترياتي')}</a></>}
+              <button type="button" onClick={() => { setPasswordOpen(true); setAccountMenu(false) }}>{tr('Change password', 'تغيير كلمة المرور')}</button>
               <button type="button" onClick={() => void signOut().catch(err => setError(err.message))}>{tr('Sign out', 'تسجيل الخروج')}</button>
               {error && <p role="alert">{error}</p>}
             </div>}
@@ -93,6 +96,7 @@ export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff 
         </div>
       </div>
     </header>
+    {passwordOpen && <PasswordChangeDialog onClose={() => setPasswordOpen(false)} />}
   </>
 }
 

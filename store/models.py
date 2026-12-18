@@ -375,6 +375,10 @@ class Delivery(models.Model):
 
 
 class Proforma(models.Model):
+    class Validity(models.TextChoices):
+        VALID = "VALID", "Valid"
+        INVALID = "INVALID", "Invalid"
+
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "Draft"
         ISSUED = "ISSUED", "Issued"
@@ -407,6 +411,11 @@ class Proforma(models.Model):
     def __str__(self):
         return self.reference
 
+    @property
+    def validity_status(self):
+        items = list(self.items.all())
+        return self.Validity.VALID if items and all(not item.price_changed for item in items) else self.Validity.INVALID
+
 
 class ProformaItem(models.Model):
     proforma = models.ForeignKey(Proforma, on_delete=models.CASCADE, related_name="items")
@@ -416,6 +425,11 @@ class ProformaItem(models.Model):
     quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
     final_unit_price = models.DecimalField(max_digits=12, decimal_places=2)
+
+    @property
+    def price_changed(self):
+        # Compare the catalog snapshot, preserving any staff-approved discount.
+        return self.unit_price != self.product.price
 
     @property
     def line_total(self):

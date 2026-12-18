@@ -12,6 +12,8 @@ from .models import (
     Program,
     ProgramFormation,
     Season,
+    SeasonGroup,
+    Certificate,
     StudentProfile,
     Tag,
     WishlistEntry,
@@ -207,10 +209,30 @@ class PaymentAdmin(admin.ModelAdmin):
 
 @admin.register(ClassSession)
 class ClassSessionAdmin(admin.ModelAdmin):
-    list_display = ("season", "session_number", "date", "starts_at", "ends_at", "topic")
-    list_filter = ("season", "date")
+    list_display = ("season", "group", "session_number", "date", "starts_at", "ends_at", "topic")
+    list_filter = ("season", "group", "date")
     search_fields = ("season__name", "topic", "notes")
     autocomplete_fields = ("season",)
+
+
+@admin.register(SeasonGroup)
+class SeasonGroupAdmin(admin.ModelAdmin):
+    list_display = ("name", "season", "capacity", "status")
+    list_filter = ("season", "status")
+    search_fields = ("name", "season__name")
+
+
+@admin.register(Certificate)
+class CertificateAdmin(admin.ModelAdmin):
+    list_display = ("student_name", "course_title", "season_name", "issued_at")
+    search_fields = ("student_name", "course_title")
+    readonly_fields = ("token", "enrollment", "student_name", "course_title", "season_name", "group_name", "starts_on", "ends_on", "issued_at", "issued_by")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Attendance)

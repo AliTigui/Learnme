@@ -2,6 +2,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from . import views
+from .invoices import invoice_view, proforma_view
 
 from .api import (
     CartItemViewSet, CartViewSet, CustomerAddressViewSet, CustomerContactViewSet,
@@ -30,6 +31,10 @@ router.register("deliveries", DeliveryViewSet, basename="store-delivery")
 router.register("proformas", ProformaViewSet, basename="store-proforma")
 
 urlpatterns = [
+    path("quotations/<str:token>/", proforma_view, name="proforma-document"),
+    path("quotations/<str:token>/download/", proforma_view, {"download": True}, name="proforma-download"),
+    path("invoices/<str:token>/", invoice_view, name="invoice"),
+    path("invoices/<str:token>/download/", invoice_view, {"download": True}, name="invoice-download"),
     path("api/public-wishlists/<str:token>/", PublicWishlistView.as_view(), name="public-wishlist"),
     path("api/", include(router.urls)),
     path("wishlist/<str:token>/", views.index, name="shared-wishlist"),

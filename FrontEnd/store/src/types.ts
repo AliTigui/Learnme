@@ -122,6 +122,7 @@ export interface Payment {
 }
 
 export interface Sale {
+  invoice_url: string
   id: number
   reference: string
   customer: number | null
@@ -152,11 +153,11 @@ export interface Proforma {
   reference: string
   customer: number
   customer_name: string
-  status: string
+  status: 'VALID' | 'INVALID'
+  document_url: string
   total: string | number
-  valid_until: string | null
   created_at: string
-  items: Array<{ id: number; product_name: string; product_reference: string; quantity: number; final_unit_price: string | number; line_total: string | number }>
+  items: Array<{ id: number; product_name: string; product_reference: string; quantity: number; final_unit_price: string | number; line_total: string | number; price_changed: boolean; current_unit_price: string | number }>
 }
 
 export interface ApiPage<T> {

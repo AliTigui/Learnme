@@ -185,15 +185,19 @@ class ProformaItemInline(admin.TabularInline):
 
 @admin.register(Proforma)
 class ProformaAdmin(admin.ModelAdmin):
-    list_display = ("reference", "customer", "status", "total", "valid_until", "created_at")
-    list_filter = ("status", "created_at", "valid_until")
+    list_display = ("reference", "customer", "validity_status", "total", "created_at")
+    list_filter = ("created_at",)
+    exclude = ("status", "valid_until")
     search_fields = ("reference", "customer__username", "customer__email")
     readonly_fields = (
-        "reference", "customer", "created_by", "status", "currency", "subtotal",
+        "reference", "customer", "created_by", "validity_status", "currency", "subtotal",
         "discount_total", "total", "converted_sale", "created_at",
     )
     inlines = (ProformaItemInline,)
     date_hierarchy = "created_at"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("items__product")
 
     def has_add_permission(self, request):
         return False
