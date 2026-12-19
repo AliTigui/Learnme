@@ -10,7 +10,7 @@ import { PasswordChangeDialog } from './PasswordChange'
 
 initTheme()
 
-type Section = 'home' | 'formations' | 'courses' | 'store' | 'articles' | 'stock' | 'management'
+type Section = 'home' | 'formations' | 'courses' | 'store' | 'articles' | 'stock' | 'management' | 'account'
 const navigation: [Section, string, string, string][] = [
   ['home', '/', 'Home', 'الرئيسية'],
   ['formations', '/courses/', 'Courses', 'الدورات'],
@@ -74,12 +74,16 @@ export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff 
           </div>
           {actions}
           {account.authenticated || staff ? <div className="lm-account">
-            <button type="button" className="lm-account-trigger" onClick={() => { setAccountMenu(!accountMenu); setMenu(false) }} aria-expanded={accountMenu} aria-controls="lm-account-menu">
+            {account.is_staff || staff ? <button type="button" className="lm-account-trigger" onClick={() => { setAccountMenu(!accountMenu); setMenu(false) }} aria-expanded={accountMenu} aria-controls="lm-account-menu">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg>
               <span>{account.is_staff || staff ? tr('Workspace', 'مساحة العمل') : tr('Account', 'حسابي')}</span>
-            </button>
+            </button> : <a className="lm-account-trigger" href="/account/" aria-label={tr('My profile', 'ملفي الشخصي')} aria-current={current === 'account' ? 'page' : undefined} style={{ textDecoration: 'none' }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg>
+              <span>{tr('Account', 'حسابي')}</span>
+            </a>}
             {accountMenu && <div className="lm-account-menu" id="lm-account-menu">
               {account.name && <div className="lm-account-name">{account.name}</div>}
+              <a href="/account/">{tr('My profile', 'ملفي الشخصي')}</a>
               {account.is_staff || staff
                 ? workspaces.map(([href, en, ar]) => <a key={href} href={href}>{tr(en, ar)}</a>)
                 : <><a href="/courses/?account=1">{tr('My learning', 'تعلمي')}</a><a href="/store/?account=1">{tr('My purchases', 'مشترياتي')}</a></>}
@@ -89,7 +93,7 @@ export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff 
             </div>}
           </div> : onLogin
             ? <button type="button" className="lm-sign-in" onClick={onLogin}>{tr('Sign in', 'تسجيل الدخول')}</button>
-            : <a className="lm-sign-in" href="/courses/?signin=1">{tr('Sign in', 'تسجيل الدخول')}</a>}
+            : <a className="lm-sign-in" href={current === 'account' ? '/courses/?signin=1&next=/account/' : '/courses/?signin=1'}>{tr('Sign in', 'تسجيل الدخول')}</a>}
           <button type="button" className="lm-menu-toggle" onClick={() => { setMenu(!menu); setAccountMenu(false) }} aria-expanded={menu} aria-controls="lm-site-navigation" aria-label={tr('Toggle navigation', 'فتح القائمة')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">{menu ? <path d="m6 6 12 12M6 18 18 6" /> : <path d="M4 6h16M4 12h16M4 18h16" />}</svg>
           </button>

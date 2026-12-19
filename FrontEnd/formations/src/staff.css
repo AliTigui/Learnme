@@ -1,0 +1,200 @@
+/* Workspace controls and overlays share the same low-glare palette. */
+.formations-product .staff-sidebar { top: 76px; overflow-y: auto; }
+.formations-product .staff-topbar { top: 76px; }
+.formations-product .staff-main { min-width: 0; }
+.formations-product .staff-sidebar nav button { font-size: 13px; }
+.formations-product .staff-workspace b { font-size: 14px; }
+.formations-product .staff-workspace small { font-size: 12px; }
+.formations-product .staff-content :is(.card-meta, .season-dates, .season-card-title p, .season-card-bottom > span, .catalogue-admin-content p, .catalogue-admin-actions button, .season-filter-tabs button) { font-size: 12px; }
+.formations-product .staff-content :is(.season-status, .status-badge) { font-size: 11px; }
+.formations-product .staff-content :is(.form-two, .lm-form-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.formations-product .staff-content .form-two > * { min-width: 0; }
+.formations-product .staff-content .form-two table { min-width: 0; }
+.formations-product .staff-content .form-two td { overflow-wrap: anywhere; }
+.formations-product .staff-content .form-two .lm-inline-actions { flex-wrap: wrap; }
+.formations-product .staff-content .form-two label { display: flex; flex-direction: column; gap: 8px; }
+.formations-product .staff-content .form-two input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.application-group { min-width: 190px; max-width: 260px; }
+.application-group label { display: grid; gap: 6px; }
+.application-group select { width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); padding: 9px; font-size: 12px; }
+.program-course-order { padding-inline-start: 24px; margin: 0; }
+.program-course-order li { padding: 8px 0; }
+.program-course-order li > span { display: block; margin-bottom: 8px; overflow-wrap: anywhere; }
+.program-course-order button { margin-inline-end: 8px; }
+.editor-image-preview { max-width: 180px; max-height: 120px; object-fit: contain; border-radius: 8px; }
+.formations-product .modal-form label { font-size: 12px; }
+.formations-product button:disabled { cursor: not-allowed; opacity: .55; }
+.formations-product .kit-row { flex-wrap: wrap; }
+.formations-product .kit-row > div { flex-basis: 100%; }
+.formations-product .kit-row > input:not([type=number]) { flex: 1 1 180px; min-width: 0; width: auto; }
+
+html[data-theme="dark"] .formations-product { color-scheme: dark; }
+html[data-theme="dark"] body .formations-product :is(.season-filter-tabs button, .segmented button, .attendance-controls, .attendance-actions button, .kit-row, .kit-summary > div, .payment-context, .choice-list label) {
+  background: #16262e; border-color: #344c57; color: #dbe8ec;
+}
+html[data-theme="dark"] body .formations-product :is(.season-filter-tabs button.active, .segmented button.selected) {
+  background: #245969; border-color: #5b9eac; color: #e4f4f8;
+}
+html[data-theme="dark"] body .formations-product :is(.season-filter-tabs button:hover, .attendance-actions button:hover) { background: #23404c; }
+html[data-theme="dark"] body .formations-product :is(.season-icon, .empty-state > span) { background: #1e3b45; color: #85cad8; }
+html[data-theme="dark"] body .formations-product :is(.season-dates, .student-contact, .student-card-foot, .student-history, .program-admin-row, .table-summary, .compact-row, .attendance-row, .staff-brand) { border-color: #2c4049; }
+html[data-theme="dark"] body .formations-product :is(.seat-data b, .program-admin-row b, .program-admin-row > strong, .kit-row b, .kit-summary b, td b, .student-history b, .table-summary b, .choice-group > span) { color: #dbe8ec; }
+html[data-theme="dark"] body .formations-product :is(.season-dates, .season-card-title p, .season-card-bottom > span, .seat-data > div span, .student-contact span, .student-card-foot > span, .student-history span, .table-summary span, .table-sub, .choice-list label, .kit-row span, .kit-summary span, .modal-form label) { color: #adc0c9; }
+html[data-theme="dark"] body .formations-product :is(.seat-data > strong, .season-card-bottom button, .catalogue-admin-actions button, .student-card-foot button, .season-dates svg) { color: #85cad8; }
+html[data-theme="dark"] body .formations-product :is(th, .attendance-head) { background: #1a2c34; color: #adc0c9; }
+html[data-theme="dark"] body .formations-product :is(.status-badge, .season-status) { background: #263740; color: #c0d0d7; }
+html[data-theme="dark"] body .formations-product :is(.status-badge, .season-status):is(.open, .confirmed, .completed, .published, .present, .paid-in-full, .entrance-paid) { background: #193b30; color: #a4e0bf; }
+html[data-theme="dark"] body .formations-product :is(.status-badge, .season-status):is(.selected, .payment-pending, .in-progress, .started, .excused) { background: #1d354b; color: #a7d5f2; }
+html[data-theme="dark"] body .formations-product :is(.status-badge, .season-status):is(.applied, .contacted, .draft, .late) { background: #3b3020; color: #ebc68e; }
+html[data-theme="dark"] body .formations-product :is(.status-badge, .season-status):is(.rejected, .withdrawn, .left, .absent, .cancelled) { background: #412a2e; color: #f0b5b0; }
+html[data-theme="dark"] body .formations-product :is(.workflow-hint, .underfilled-warning, .warning-note) { background: #342d21; color: #e8c48f; }
+html[data-theme="dark"] body .formations-product :is(.workflow-hint b, .workflow-hint span) { color: #e8c48f; }
+html[data-theme="dark"] body .formations-product .attendance-actions button.chosen.present { background: #193b30; border-color: #3e735e; color: #a4e0bf; }
+html[data-theme="dark"] body .formations-product .attendance-actions button.chosen.absent { background: #412a2e; border-color: #815457; color: #f0b5b0; }
+html[data-theme="dark"] body .formations-product .attendance-actions button.chosen.late { background: #3b3020; border-color: #7a6541; color: #ebc68e; }
+html[data-theme="dark"] body .formations-product .attendance-actions button.chosen.excused { background: #1d354b; border-color: #456c8e; color: #a7d5f2; }
+html[data-theme="dark"] body .formations-product :is(input, textarea, select):focus,
+html[data-theme="dark"] body .formations-product .search-box:focus-within { border-color: #64b5c6; box-shadow: 0 0 0 3px #254550; }
+html[data-theme="dark"] body .formations-product :is(button, a):focus-visible { outline: 2px solid #85cad8; outline-offset: 3px; }
+/* Searchable menus are portaled into body. */
+html[data-theme="dark"] body .select-menu-panel { color-scheme: dark; background: #16262e; border-color: #344c57; }
+html[data-theme="dark"] body .select-menu-panel :is(button.selected, button:hover, button:focus-visible) { background: #245969; color: #e4f4f8; }
+html[data-theme="dark"] body .select-menu-panel .multi-clear { background: #1a2c34; border-color: #344c57; color: #adc0c9; }
+html[data-theme="dark"] body .select-menu-panel b { color: #85cad8; }
+
+@media (max-width: 760px) {
+  .formations-product .staff-sidebar { top: 68px; }
+  .formations-product .staff-topbar { top: 68px; }
+  .formations-product .staff-content :is(.form-two, .lm-form-grid) { grid-template-columns: minmax(0, 1fr); }
+  .formations-product .program-admin-row { flex-wrap: wrap; }
+  .formations-product .program-admin-row > div { flex-basis: calc(100% - 36px); min-width: 0; }
+}
+
+/* Dark mode: remove blinding white surfaces in the admin/staff workspace. */
+html[data-theme="dark"] body .formations-product :is(
+  .staff-layout, .staff-content, .staff-main, .panel, .table-panel, .season-card,
+  .student-card, .student-record-detail, .catalogue-admin-card, .stat-card, .metric-card,
+  .overview-stat, .catalogue-admin-content, .program-admin, .program-admin-row,
+  .modal-card, .payment-context, .application-group, .empty-state
+) {
+  background: #16262e;
+  color: #dbe8ec;
+  border-color: #2c4049;
+}
+html[data-theme="dark"] body .formations-product :is(.staff-sidebar, .staff-topbar) {
+  background: #142229;
+  color: #dbe8ec;
+  border-color: #2c4049;
+}
+html[data-theme="dark"] body .formations-product :is(.staff-sidebar nav button, .staff-brand, .text-btn, .outline-btn, .icon-btn) {
+  color: #d3e3e8;
+}
+html[data-theme="dark"] body .formations-product .staff-sidebar nav button.active,
+html[data-theme="dark"] body .formations-product .staff-sidebar nav button:hover {
+  background: #1e3b45;
+  color: #e7f5f8;
+}
+html[data-theme="dark"] body .formations-product :is(input, textarea, select, .search-box, .search-box input) {
+  background: #1a2c34;
+  color: #dbe8ec;
+  border-color: #38515e;
+}
+html[data-theme="dark"] body .formations-product :is(input, textarea, select)::placeholder {
+  color: #8fa5af;
+}
+html[data-theme="dark"] body .formations-product :is(table, thead, tbody, tr, td, th) {
+  border-color: #2c4049;
+}
+html[data-theme="dark"] body .formations-product tbody tr:hover {
+  background: #1a2f38;
+}
+html[data-theme="dark"] body .formations-product .modal-backdrop {
+  background: rgba(8, 16, 20, 0.72);
+}
+html[data-theme="dark"] body .formations-product .modal-card {
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="dark"] body .formations-product :is(.panel-heading h3, .panel-heading p, .staff-page-heading h1, .staff-page-heading p, .modal-card h2, .modal-intro, .muted, .inline-note, .season-card-title h3, .student-card h3) {
+  color: #dbe8ec;
+}
+html[data-theme="dark"] body .formations-product :is(.panel-heading p, .modal-intro, .muted, .inline-note, .staff-page-heading p) {
+  color: #adc0c9;
+}
+html[data-theme="dark"] body .formations-product .capacity-track {
+  background: #243841;
+}
+html[data-theme="dark"] body .formations-product .capacity-track span {
+  background: #5fb7ca;
+}
+html[data-theme="dark"] body .formations-product :is(.outline-btn, .text-btn) {
+  border-color: #38515e;
+  background: transparent;
+}
+html[data-theme="dark"] body .formations-product .outline-btn:hover,
+html[data-theme="dark"] body .formations-product .text-btn:hover {
+  background: #1e3b45;
+}
+html[data-theme="dark"] body .formations-product .image-fallback {
+  background: #1e3b45;
+  color: #85cad8;
+}
+
+.choice-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.choice-group-head .text-btn { padding: 0; font-size: 12px; }
+
+/* Programs admin cards */
+.program-course-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.program-course-pill{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;background:#eef6f8;color:#3e6676;font-size:10px;font-weight:700;line-height:1.2}
+.program-admin-card .catalogue-admin-content h3{margin:8px 0 6px}
+.program-admin-card .program-price-line{font-size:11px;color:#075477;font-weight:800;margin-top:8px}
+.program-admin-card .program-price-line span{color:#7a8f99;font-weight:700;margin-left:8px}
+.catalogue-admin-actions .danger-text-btn{color:#c85d4a}
+html[data-theme="dark"] body .formations-product .program-course-pill{background:#18333d;color:#b9d7e0;border:1px solid #2d4a55}
+html[data-theme="dark"] body .formations-product .program-admin-card .program-price-line{color:#d6edf2}
+html[data-theme="dark"] body .formations-product .program-admin-card .program-price-line span{color:#9db3bb}
+html[data-theme="dark"] body .formations-product .catalogue-admin-actions .danger-text-btn{color:#f0a195}
+
+html[data-theme="dark"] body .formations-product .catalogue-admin-card { background: #16262e; border-color: #344c57; }
+html[data-theme="dark"] body .formations-product .catalogue-admin-content h3 { color: #dbe8ec; }
+html[data-theme="dark"] body .formations-product .catalogue-admin-content p { color: #adc0c9; }
+html[data-theme="dark"] body .formations-product .catalogue-admin-content .card-meta { color: #9db3bb; }
+html[data-theme="dark"] body .formations-product .catalogue-admin-actions { border-color: #2c4049; }
+html[data-theme="dark"] body .formations-product .catalog-manage-grid .image-fallback { background: #1e3b45; color: #85cad8; }
+
+/* Season detail groups */
+.season-group-list{display:flex;flex-direction:column;gap:14px;margin-top:14px}
+.season-group-block{border:1px solid #e6edef;border-radius:12px;padding:16px;background:#fbfcfd}
+.season-group-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.season-group-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.season-group-title-row h4{margin:0;font:800 14px Manrope;color:#2d5061}
+.season-group-meta{display:flex;flex-wrap:wrap;gap:10px 16px;margin-top:8px}
+.season-group-meta span{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#7a8f99}
+.season-group-meta svg{flex:0 0 auto}
+.season-group-block .table-scroll{margin-top:12px}
+html[data-theme="dark"] body .formations-product .season-group-block{background:#132228;border-color:#344c57}
+html[data-theme="dark"] body .formations-product .season-group-title-row h4{color:#dbe8ec}
+html[data-theme="dark"] body .formations-product .season-group-meta span{color:#adc0c9}
+html[data-theme="dark"] body .formations-product .season-group-block .muted{color:#adc0c9}
+
+/* Search select */
+.search-select{position:relative;min-width:180px}
+.search-select-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid #d8e5ea;border-radius:8px;background:#fff;color:#2d5061;font:inherit;font-size:12px;cursor:pointer}
+.search-select-caret{color:#7a8f99;font-size:12px}
+.search-select-menu{position:absolute;z-index:30;top:calc(100% + 6px);left:0;right:0;background:#fff;border:1px solid #d8e5ea;border-radius:10px;box-shadow:0 10px 24px rgba(20,40,50,.10);overflow:hidden}
+.search-select-search{padding:8px;border-bottom:1px solid #edf2f4}
+.search-select-search input{width:100%;padding:9px 10px;border:1px solid #dce8ec;border-radius:8px;font:inherit;font-size:12px}
+.search-select-options{max-height:220px;overflow:auto;padding:6px}
+.search-select-options button{width:100%;text-align:left;padding:9px 10px;border:0;background:none;border-radius:7px;color:#355a69;font:inherit;font-size:12px;cursor:pointer}
+.search-select-options button:hover,.search-select-options button.active{background:#eef7fa;color:#0b88a5}
+.search-select-empty{padding:10px;font-size:12px;color:#85959d}
+.teacher-form-card{margin-top:16px;padding-top:16px;border-top:1px solid #e6edef}
+.teacher-course-pills{display:flex;flex-wrap:wrap;gap:6px}
+html[data-theme="dark"] body .formations-product .search-select-trigger{background:#16262e;border-color:#344c57;color:#dbe8ec}
+html[data-theme="dark"] body .formations-product .search-select-menu{background:#16262e;border-color:#344c57;box-shadow:0 10px 24px rgba(0,0,0,.28)}
+html[data-theme="dark"] body .formations-product .search-select-search{border-color:#2c4049}
+html[data-theme="dark"] body .formations-product .search-select-search input{background:#102027;border-color:#344c57;color:#dbe8ec}
+html[data-theme="dark"] body .formations-product .search-select-options button{color:#d1e1e6}
+html[data-theme="dark"] body .formations-product .search-select-options button:hover,
+html[data-theme="dark"] body .formations-product .search-select-options button.active{background:#1f3a44;color:#8ed4e0}
+html[data-theme="dark"] body .formations-product .search-select-empty{color:#9db3bb}
+html[data-theme="dark"] body .formations-product .teacher-form-card{border-color:#2c4049}

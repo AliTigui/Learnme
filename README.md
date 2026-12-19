@@ -19,6 +19,8 @@ Staff are Django users with the staff flag. Students and shop customers are norm
 - As a student, I want to apply to an open season, so I can reserve a place in a formation or a program.
 - As a student, I want to pay the entrance fee first and the rest later, or pay the full price at once, so I can hold my place without leaving in the middle of the course.
 - As a student, I want to see my applications, payments, and attendance, so I know where I stand.
+- As a student, I want one profile showing my interested courses, group progress,
+  next class and completed courses, with certificates I can view or download.
 
 ### School staff
 
@@ -37,6 +39,8 @@ Staff are Django users with the staff flag. Students and shop customers are norm
 - As a customer, I want a public link to a wishlist, so anyone can see the products, quantities, prices and total without an account.
 - As a customer, I want to browse products, save a wishlist, and check out a cart, so I can buy components.
 - As a customer, I want to see my orders, payments, and deliveries, so I know what is still open.
+- As a customer, I want my orders and wishlists in my profile, and separate order/
+  quotation tabs with live price validity and online/PDF QR links.
 
 ### Shop staff
 
@@ -61,19 +65,22 @@ Staff are Django users with the staff flag. Students and shop customers are norm
 
 | Address | Who opens it | What it is |
 | --- | --- | --- |
-| `/formations/` | Visitors, students, school staff | School catalogue and staff dashboard |
+| `/account/` | Signed-in users | Unified profile: applications, interests, learning, certificates, orders and wishlists |
+| `/formations/` | Visitors, students, school staff | Alias of the courses catalogue and workspace |
 | `/store/` | Customers and shop staff | Shop |
 | `/stock/` | Warehouse staff | Inventory, product categories, and block/subblock management |
 | `/management/` | Staff | Tasks, reminders and superuser-managed groups |
 | `/admin/` | Staff | Workspace hub; database administration is at `/admin/django/` |
-| `/courses/` | Visitors | Learning information and links to formations |
+| `/courses/` | Visitors, students, school staff | Course/program catalogue, learning account and school workspace |
 | `/articles/` | Visitors and editors | Journal and rich-text editorial studio |
 
 Sign-in for the school and the shop uses `/api/token/`. A new token is issued at `/api/token/refresh/`.
 
 | API | What staff and customers do there |
 | --- | --- |
-| `/formations/api/` | Catalogue, programs, seasons, applications, payments, sessions, attendance |
+| `/courses/api/` | Catalogue, programs, seasons/groups, applications, progress, certificates, payments and attendance |
+| `/api/account/profile/` | Authenticated user's combined school and store activity |
+| `/api/account/password/` | Change the signed-in user's password |
 | `/formations/api/students/register/` | Student registration |
 | `/store/api/` | Products, cart, checkout, sales, payments, deliveries, proformas |
 | `/stock/api/` | Blocks, product categories, products, and stock updates |
@@ -124,6 +131,13 @@ Build each frontend with `npm ci && npm run build` from its directory, then run
   choice in `localStorage` (`learnme:theme`), and applies the same theme across
   all seven apps. Visitors who never choose a theme follow their operating
   system preference.
+- **Learning**: seasons have parallel groups and shared/group-specific classes.
+  Students see progress, attendance, next class and completed-course certificates.
+  Certificate pages and PDFs share a permanent verification URL and QR code.
+- **Quotations**: Valid means every saved catalogue selling price still matches.
+  Any difference makes a quotation Invalid; restoring the original prices makes
+  it Valid again. Discounts, old workflow statuses and expiry dates do not change
+  that rule. PDFs show the download-time status and link to the live check.
 
 ## App guides
 
@@ -186,7 +200,13 @@ backup/restore commands.
 
 ### Sample data
 
-To start with a populated site, set this in `.env`:
+To seed a running site for manual testing:
+
+```bash
+docker compose exec web python manage.py seed_demo_data
+```
+
+For optional automatic seeding on startup, set this in `.env`:
 
 ```dotenv
 LOAD_DEMO_DATA=true
@@ -194,7 +214,9 @@ LOAD_DEMO_DATA=true
 
 Then `docker compose up --build`. The idempotent seed command runs after
 migrations and creates sample content for every section without duplicating
-records on restart. To seed a running container or reset the samples:
+records on restart. It adds missing scenarios and normalises selected demo fields;
+passwords, catalogue prices, stock ledger changes and document tokens are retained.
+To rebuild or remove the reserved demo samples:
 
 ```bash
 docker compose exec web python manage.py seed_demo_data
@@ -202,10 +224,19 @@ docker compose exec web python manage.py seed_demo_data --reset
 docker compose exec web python manage.py seed_demo_data --clear
 ```
 
-Demo sign-in is `demo_staff` / `demo12345` for the staff workspaces and
-`demo_admin` / `demo12345` for the Django admin. Change the password with
-`--password` or `DEMO_PASSWORD`. The full list of records and accounts is in
-[Demo data](docs/DEMO_DATA.md).
+New accounts use `demo12345` unless `--password` or `DEMO_PASSWORD` is provided.
+Existing passwords are not changed.
+
+| Start with | Test |
+| --- | --- |
+| `demo_student_1` | Full `/account/` profile: learning, certificate, applications, interests, orders and wishlists |
+| `demo_customer_1` | Shopping-only profile, empty learning, Valid/Invalid quotations |
+| `demo_new` | Empty profile, first course application, first wishlist and first checkout |
+| `demo_staff` / `demo_staff_other` | School/store operations and private/group task differences |
+| `demo_admin` | Administration, team membership and below-cost approval |
+
+The seed prints real document and product URLs. See [Demo data](docs/DEMO_DATA.md)
+for every account, scenario walkthrough, price-change exercise and reset semantics.
 
 ### Local Python (without Docker)
 

@@ -12,7 +12,8 @@ from rest_framework_simplejwt.views import (
 )
 
 from .health import healthz
-from index.account import AccountView, AccountRegisterView, AccountSessionView, AccountLogoutView, AccountPasswordView
+from index.account import AccountView, AccountRegisterView, AccountSessionView, AccountLogoutView, AccountPasswordView, AccountPasswordView
+from index.profile import AccountProfileView
 
 
 def hub_view(request):
@@ -66,6 +67,7 @@ urlpatterns = [
     path("api/token/", TokenObtainPairView.as_view(), name="token-obtain"),
     path("api/register/", AccountRegisterView.as_view(), name="site-register"),
     path("api/account/", AccountView.as_view(), name="site-account"),
+    path("api/account/profile/", AccountProfileView.as_view(), name="site-profile"),
     path("api/account/session/", AccountSessionView.as_view(), name="site-session"),
     path("api/account/logout/", AccountLogoutView.as_view(), name="site-logout"),
     path("api/account/password/", AccountPasswordView.as_view(), name="site-password"),

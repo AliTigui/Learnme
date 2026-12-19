@@ -9,7 +9,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from index.models import AccountDetails
 from articles.models import Article
 from formations.models import (
-    Attendance, ClassSession, Enrollment, Formation, Program, Season,
+    Attendance, Certificate, ClassSession, Enrollment, Formation, Program, Season, SeasonGroup,
     WishlistEntry, Payment as FormationPayment,
 )
 from management.models import Reminder, Task
@@ -203,6 +203,8 @@ class SeedDemoDataTests(TestCase):
             "programs": Program.objects.count(),
             "formations": Formation.objects.count(),
             "seasons": Season.objects.count(),
+            "season_groups": SeasonGroup.objects.count(),
+            "certificates": Certificate.objects.count(),
             "enrollments": Enrollment.objects.count(),
             "formation_payments": FormationPayment.objects.count(),
             "course_interests": WishlistEntry.objects.filter(formation__isnull=False).count(),
@@ -282,9 +284,96 @@ class SeedDemoDataTests(TestCase):
     def test_seed_is_idempotent(self):
         self.run_seed()
         first = self.snapshot()
+        quantities = dict(Product.objects.values_list("reference", "quantity"))
+        links = list(Certificate.objects.values_list("token", flat=True))
+        converted = list(Proforma.objects.values_list("pk", "converted_sale_id"))
         second_output = self.run_seed()
         self.assertEqual(self.snapshot(), first)
+        self.assertEqual(dict(Product.objects.values_list("reference", "quantity")), quantities)
+        self.assertEqual(list(Certificate.objects.values_list("token", flat=True)), links)
+        self.assertEqual(list(Proforma.objects.values_list("pk", "converted_sale_id")), converted)
         self.assertIn("0 records created", second_output)
+
+    def test_profile_learning_groups_and_price_validity_scenarios(self):
+        from formations.learning import learning_progress
+        from store.serializers import ProformaSerializer
+        self.run_seed()
+        self.client = APIClient()
+        User = get_user_model()
+        learner = User.objects.get(username="demo_student_1")
+        self.client.force_authenticate(learner)
+        profile = self.client.get("/api/account/profile/").data
+        self.assertTrue(profile["user"]["is_customer"])
+        self.assertTrue(profile["user"]["is_student"])
+        for key in ("applications", "interests", "orders", "wishlists"):
+            self.assertTrue(profile[key], key)
+        current = next(row for row in profile["applications"] if row["status"] == "IN_PROGRESS")
+        self.assertEqual(current["progress"]["progress_percent"], 50)
+        self.assertIn("Morning", current["progress"]["next_class"]["topic"])
+        self.assertEqual(current["group_name"], "Morning")
+        completed = next(row for row in profile["applications"] if row["status"] == "COMPLETED")
+        self.assertEqual(completed["progress"]["progress_percent"], 100)
+        self.assertIsNotNone(completed["progress"]["certificate"])
+        evening = Enrollment.objects.get(student__user__username="demo_student_2", season__name="Demo · Arduino & Sensors · Current class")
+        self.assertIn("Evening", learning_progress(evening)["next_class"]["topic"])
+        self.assertEqual(Certificate.objects.count(), 2)
+        self.assertSetEqual(set(Enrollment.objects.values_list("status", flat=True)), set(Enrollment.Status.values))
+        self.assertSetEqual({row.payment_status for row in Enrollment.objects.all()}, {"UNPAID", "PARTIAL", "ENTRANCE_PAID", "PAID_IN_FULL"})
+        self.assertSetEqual(set(Delivery.objects.values_list("status", flat=True)), set(Delivery.Status.values))
+        self.assertSetEqual(set(Stock_Update.objects.values_list("action_type", flat=True)), {"IN", "OUT", "ADJUSTMENT"})
+        for group in SeasonGroup.objects.all():
+            self.assertLessEqual(group.enrolled_count, group.capacity)
+        for username in ("demo_customer_1", "demo_new"):
+            self.client.force_authenticate(User.objects.get(username=username))
+            data = self.client.get("/api/account/profile/").data
+            self.assertEqual(data["applications"], [])
+            self.assertEqual(data["interests"], [])
+            if username == "demo_new":
+                self.assertEqual(data["orders"], [])
+                self.assertEqual(data["wishlists"], [])
+        valid = Proforma.objects.get(note="Demo seed · price-valid")
+        invalid = Proforma.objects.get(note="Demo seed · price-invalid")
+        discount = Proforma.objects.get(note="Demo seed · approved-discount")
+        self.assertEqual(valid.validity_status, "VALID")
+        self.assertEqual(invalid.validity_status, "INVALID")
+        self.assertEqual(discount.validity_status, "VALID")
+        self.assertGreater(discount.discount_total, 0)
+        self.assertEqual(sum(row["price_changed"] for row in ProformaSerializer(invalid).data["items"]), 1)
+        Product.objects.filter(reference="DEMO-PRICE-CHECK").update(price=1000)
+        self.assertEqual(invalid.validity_status, "VALID")
+        self.assertEqual(valid.validity_status, "VALID")
+
+    def test_rerun_preserves_password_stock_and_live_price_changes(self):
+        self.run_seed()
+        User = get_user_model()
+        user = User.objects.get(username="demo_new")
+        user.set_password("Changed-Test-Password-42!")
+        user.save(update_fields=["password"])
+        product = Product.objects.get(reference="DEMO-PRICE-CHECK")
+        Stock_Update.objects.create(product=product, action_type="OUT", quantity=2, user=user, note="Manual test purchase")
+        Product.objects.filter(pk=product.pk).update(price=1000)
+        product.refresh_from_db()
+        quantity = product.quantity
+        self.run_seed()
+        product.refresh_from_db()
+        user.refresh_from_db()
+        self.assertEqual(product.quantity, quantity)
+        self.assertEqual(product.price, 1000)
+        self.assertTrue(user.check_password("Changed-Test-Password-42!"))
+
+    def test_clear_preserves_unrelated_activity_and_shared_course_enrollment(self):
+        from formations.models import StudentProfile
+        from store.tests import make_customer, make_product
+        self.run_seed()
+        outsider = make_customer("real-customer")
+        product = make_product("REAL-KEEP")
+        sale = Sale.objects.create(customer=outsider, created_by=outsider, fulfillment_method="IN_STORE")
+        student = StudentProfile.objects.create(user=outsider, phone_number="0550900123")
+        season = Season.objects.get(name="Demo · Electronics Basics · Next intake")
+        application = Enrollment.objects.create(student=student, season=season, price_at_enrollment=100)
+        self.run_seed(clear=True)
+        for row in (outsider, product, sale, student, season, application):
+            self.assertTrue(type(row).objects.filter(pk=row.pk).exists())
 
     def test_reset_rebuilds_the_same_sample_set(self):
         self.run_seed()

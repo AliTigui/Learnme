@@ -1,11 +1,9 @@
 """Populate a development/staging database with realistic sample content.
 
-The command is safe to re-run: every record is looked up by a natural key and
-only created when it is missing. Use ``--reset`` to remove only the records this
-command owns and rebuild them, or ``--clear`` to remove them without recreating.
-
-It intentionally never touches records that were not created by this command,
-so it can run next to real data without overwriting it.
+Records are looked up by reserved demo keys. Re-runs fill missing scenarios and
+normalise selected demo workflow fields, while retaining passwords, stock ledger
+changes, product prices and document tokens. ``--reset`` rebuilds the demo set;
+``--clear`` removes it. Shared records with outside references are retained.
 """
 
 import os
@@ -15,7 +13,8 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.core.management.base import BaseCommand
+from django.contrib.sessions.models import Session
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q, ProtectedError
 from django.utils import timezone
@@ -26,6 +25,7 @@ from formations.models import (
     Attendance,
     Category as FormationCategory,
     ClassSession,
+    Certificate,
     Enrollment,
     EnrollmentStatusHistory,
     Formation,
@@ -34,6 +34,7 @@ from formations.models import (
     Program,
     ProgramFormation,
     Season,
+    SeasonGroup,
     StudentProfile,
     Tag as FormationTag,
     Teacher,
@@ -60,9 +61,13 @@ from store.models import (
 
 DEMO_ADMIN = "demo_admin"
 DEMO_STAFF = "demo_staff"
+DEMO_STAFF_OTHER = "demo_staff_other"
+DEMO_EMPTY = "demo_new"
 DEMO_STUDENTS = ["demo_student_1", "demo_student_2", "demo_student_3"]
 DEMO_CUSTOMERS = ["demo_customer_1", "demo_customer_2"]
-DEMO_USERNAMES = [DEMO_ADMIN, DEMO_STAFF, *DEMO_STUDENTS, *DEMO_CUSTOMERS]
+DEMO_LEARNERS = [*DEMO_STUDENTS, DEMO_EMPTY]
+DEMO_STORE_USERS = [*DEMO_CUSTOMERS, DEMO_STUDENTS[0], DEMO_EMPTY]
+DEMO_USERNAMES = [DEMO_ADMIN, DEMO_STAFF, DEMO_STAFF_OTHER, *DEMO_LEARNERS, *DEMO_CUSTOMERS]
 
 DEMO_GROUP_NAMES = ["Demo Teaching Team", "Demo Shop Team"]
 
@@ -93,6 +98,7 @@ DEMO_PRODUCT_REFS = [
     "DEMO-LED-KIT",
     "DEMO-LOWSTOCK",
     "DEMO-OUTSTOCK",
+    "DEMO-PRICE-CHECK",
 ]
 DEMO_GUEST_KEYS = ["demo-guest-shared-list"]
 DEMO_PRODUCT_CATEGORIES = {
@@ -151,12 +157,14 @@ DEMO_TASK_NAMES = [
     "Demo · Pack shipped order",
     "Demo · Archived workshop setup",
     "Demo · Supplier price review (group)",
+    "Demo · Second staff private task",
 ]
 DEMO_REMINDER_NAMES = [
     "Demo · Call pending applicants",
     "Demo · Review supplier prices",
     "Demo · Archived supplier call",
     "Demo · Check returned parcel",
+    "Demo · Second staff private reminder",
 ]
 
 
@@ -184,6 +192,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if options["reset"] and options["clear"]:
+            raise CommandError("Use either --reset or --clear, not both.")
         self.password = (
             options.get("password")
             or os.environ.get("DEMO_PASSWORD")
@@ -195,7 +205,8 @@ class Command(BaseCommand):
 
         if options["reset"] or options["clear"]:
             self.stdout.write("Removing existing demo data...")
-            self._reset_demo_data()
+            with transaction.atomic():
+                self._reset_demo_data()
 
         if options["clear"]:
             self.stdout.write(
@@ -210,7 +221,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Demo data ready: {self.created} records created, "
-                f"{self.skipped} already present and left unchanged."
+                f"{self.skipped} existing records reused."
             )
         )
         self.stdout.write(
@@ -224,10 +235,25 @@ class Command(BaseCommand):
                 "Shareable guest wishlist: "
                 f"/store/wishlist/{self.guest_wishlist_token}/"
             )
-        self.stdout.write(
-            "Shareable course links: /courses/program/electronics-technician-starter/, "
-            "/courses/formation/electronics-basics/, /store/product/1/"
-        )
+        self.stdout.write("Profile: /account/ — demo_student_1 has learning + shopping; "
+                          "demo_customer_1 has shopping only; demo_new starts empty.")
+        self.stdout.write(f"Other test accounts: {', '.join(DEMO_USERNAMES)}")
+        self.stdout.write("Courses: /courses/program/electronics-technician-starter/, "
+                          "/courses/formation/electronics-basics/")
+        product = Product.objects.get(reference="DEMO-ARD-UNO")
+        self.stdout.write(f"Product: /store/product/{product.pk}/")
+        from formations.learning import certificate_data
+        from store.invoices import proforma_path, invoice_path
+        for certificate in Certificate.objects.filter(enrollment__student__user__username=DEMO_STUDENTS[0]):
+            self.stdout.write(f"Certificate: {certificate_data(certificate)['url']}")
+        for quote in Proforma.objects.filter(note__in=[
+            f"{DEMO_PROFORMA_MARKER} · price-valid", f"{DEMO_PROFORMA_MARKER} · price-invalid",
+            f"{DEMO_PROFORMA_MARKER} · approved-discount",
+        ]).prefetch_related("items__product"):
+            self.stdout.write(f"Quotation ({quote.validity_status}): {proforma_path(quote)}")
+        sale = Sale.objects.filter(customer__username=DEMO_STUDENTS[0], internal_note__startswith=DEMO_SALE_MARKER).first()
+        if sale:
+            self.stdout.write(f"Invoice: {invoice_path(sale)}")
         if self.password == "demo12345":
             self.stdout.write(
                 self.style.WARNING(
@@ -319,28 +345,34 @@ class Command(BaseCommand):
 
     def _reset_demo_data(self):
         # Learning records, deepest first.
+        demo_enrollments = Enrollment.objects.filter(
+            season__name__in=DEMO_SEASON_NAMES, student__user__username__in=DEMO_LEARNERS,
+        )
+        self._safe_delete(Certificate.objects.filter(enrollment__in=demo_enrollments), "certificates")
         self._safe_delete(
-            Attendance.objects.filter(session__season__name__in=DEMO_SEASON_NAMES),
+            Attendance.objects.filter(enrollment__in=demo_enrollments),
             "formation attendance records",
         )
         self._safe_delete(
-            ClassSession.objects.filter(season__name__in=DEMO_SEASON_NAMES),
+            ClassSession.objects.filter(season__name__in=DEMO_SEASON_NAMES).exclude(
+                attendance_records__enrollment__student__user__username__isnull=False,
+            ),
             "class sessions",
         )
         self._safe_delete(
-            FormationPayment.objects.filter(enrollment__season__name__in=DEMO_SEASON_NAMES),
+            FormationPayment.objects.filter(enrollment__in=demo_enrollments),
             "formation payments",
         )
         self._safe_delete(
-            EnrollmentStatusHistory.objects.filter(enrollment__season__name__in=DEMO_SEASON_NAMES),
+            EnrollmentStatusHistory.objects.filter(enrollment__in=demo_enrollments),
             "enrollment history",
         )
         self._safe_delete(
-            WishlistEntry.objects.filter(student__user__username__in=DEMO_STUDENTS),
+            WishlistEntry.objects.filter(student__user__username__in=DEMO_LEARNERS),
             "formation wishlist entries",
         )
         self._safe_delete(
-            Enrollment.objects.filter(season__name__in=DEMO_SEASON_NAMES),
+            demo_enrollments,
             "enrollments",
         )
         self._safe_delete(
@@ -397,19 +429,19 @@ class Command(BaseCommand):
             "proformas",
         )
         self._safe_delete(
-            CartItem.objects.filter(cart__customer__username__in=DEMO_CUSTOMERS),
+            CartItem.objects.filter(cart__customer__username__in=DEMO_STORE_USERS),
             "cart items",
         )
         self._safe_delete(
-            Cart.objects.filter(customer__username__in=DEMO_CUSTOMERS),
+            Cart.objects.filter(customer__username__in=DEMO_STORE_USERS),
             "carts",
         )
         self._safe_delete(
-            WishlistItem.objects.filter(customer__username__in=DEMO_CUSTOMERS),
+            WishlistItem.objects.filter(wishlist__customer__username__in=DEMO_STORE_USERS),
             "store wishlist entries",
         )
         self._safe_delete(
-            Wishlist.objects.filter(customer__username__in=DEMO_CUSTOMERS),
+            Wishlist.objects.filter(customer__username__in=DEMO_STORE_USERS),
             "store wishlists",
         )
         self._safe_delete(
@@ -417,25 +449,27 @@ class Command(BaseCommand):
             "guest wishlists",
         )
         self._safe_delete(
-            CustomerAddress.objects.filter(customer__user__username__in=DEMO_CUSTOMERS),
+            CustomerAddress.objects.filter(customer__user__username__in=DEMO_STORE_USERS),
             "customer addresses",
         )
         self._safe_delete(
-            CustomerContact.objects.filter(customer__user__username__in=DEMO_CUSTOMERS),
+            CustomerContact.objects.filter(customer__user__username__in=DEMO_STORE_USERS),
             "customer contacts",
         )
         self._safe_delete(
-            CustomerProfile.objects.filter(user__username__in=DEMO_CUSTOMERS),
+            CustomerProfile.objects.filter(user__username__in=DEMO_STORE_USERS),
             "customer profiles",
         )
 
         # Warehouse records.
         self._safe_delete(
-            ProductPriceHistory.objects.filter(product__reference__in=DEMO_PRODUCT_REFS),
+            ProductPriceHistory.objects.filter(product__reference__in=DEMO_PRODUCT_REFS,
+                                               changed_by__username__in=DEMO_USERNAMES),
             "product price history",
         )
         self._safe_delete(
-            Stock_Update.objects.filter(product__reference__in=DEMO_PRODUCT_REFS),
+            Stock_Update.objects.filter(product__reference__in=DEMO_PRODUCT_REFS,
+                                        user__username__in=DEMO_USERNAMES),
             "stock movements",
         )
         self._safe_delete(
@@ -497,7 +531,7 @@ class Command(BaseCommand):
         for category in FormationCategory.objects.filter(
             name__in=DEMO_FORMATION_CATEGORY_NAMES
         ):
-            if not category.formations.exists():
+            if not category.formations.exists() and not category.programs.exists():
                 category.delete()
         for tag in FormationTag.objects.filter(name__in=DEMO_FORMATION_TAG_NAMES):
             if not tag.formations.exists():
@@ -517,9 +551,13 @@ class Command(BaseCommand):
             "shared account details",
         )
         self._safe_delete(
-            StudentProfile.objects.filter(user__username__in=DEMO_STUDENTS),
+            StudentProfile.objects.filter(user__username__in=DEMO_LEARNERS),
             "student profiles",
         )
+        demo_ids = set(str(pk) for pk in get_user_model().objects.filter(username__in=DEMO_USERNAMES).values_list("pk", flat=True))
+        for session in Session.objects.all():
+            if session.get_decoded().get("_auth_user_id") in demo_ids:
+                session.delete()
         self._safe_delete(
             get_user_model().objects.filter(username__in=DEMO_USERNAMES),
             "demo accounts",
@@ -547,6 +585,15 @@ class Command(BaseCommand):
             first_name="Demo",
             last_name="Staff",
         )
+        other_staff = self._ensure_user(
+            DEMO_STAFF_OTHER, staff=True, email="demo-other-staff@learnme.local",
+            first_name="Demo", last_name="Shop colleague",
+        )
+        newcomer = self._ensure_user(
+            DEMO_EMPTY, email="demo-new@learnme.local", first_name="New", last_name="Tester",
+        )
+        self._first_or_create(StudentProfile, {"user": newcomer}, {"phone_number": "+213 555 030 404"})
+        self._first_or_create(CustomerProfile, {"user": newcomer}, {"phone": "+213 555 030 404"})
         students = [
             self._ensure_user(
                 username,
@@ -581,6 +628,7 @@ class Command(BaseCommand):
         )
         teaching_group.user_set.add(staff)
         shop_group.user_set.add(staff)
+        shop_group.user_set.add(other_staff)
 
         # ---------------- Articles ----------------
         article_categories = {}
@@ -798,6 +846,7 @@ class Command(BaseCommand):
             ("DEMO-LED-KIT", "LED & resistor starter kit", "Prototyping", "Learning kits", 1500, 900, 50, "Assorted LEDs, resistors and a small storage box.", "LEDs and resistors in a box — ideal for the first circuit.", "مجموعة ليدات ومقاومات في علبة مناسبة للدائرة الأولى."),
             ("DEMO-LOWSTOCK", "USB cable pack (5 pcs)", "Prototyping", "Prototyping supplies", 600, 350, 3, "Five short USB cables for boards and power banks.", "Five short USB cables — low stock badge example.", "خمسة كابلات يو إس بي قصيرة — مثال على تنبيه الكمية المنخفضة."),
             ("DEMO-OUTSTOCK", "9 V battery clip", "Prototyping", "Prototyping supplies", 250, 120, 0, "Clip connector for a 9 V battery.", "Clip connector for 9 V batteries — currently sold out.", "موصل بطارية 9 فولت — غير متوفر حالياً."),
+            ("DEMO-PRICE-CHECK", "Quotation price-check sensor", "Sensors", "Sensors & modules", 1100, 600, 20, "Set the selling price to 1000 DZD to restore the invalid demo quotation, then back to 1100 to invalidate it.", "Quotation validity example: saved price 1000 DZD, current price 1100 DZD.", "مثال صلاحية عرض السعر: السعر المحفوظ 1000 دج والحالي 1100 دج."),
         ]
         products = {}
         for index, (
@@ -829,9 +878,6 @@ class Command(BaseCommand):
                 },
             )
             self._ensure_field(product, summary=summary, summary_ar=summary_ar)
-            # Normalise demo quantities so low/out-of-stock examples stay real
-            # even if a previous test run changed them.
-            self._set_field(product, quantity=quantity)
             products[reference] = product
             if (
                 product.category_id != parent_category.pk
@@ -852,6 +898,9 @@ class Command(BaseCommand):
                     },
                     {"quantity": quantity, "user": staff},
                 )
+            # The ledger owns quantity. Re-running must not erase sales or
+            # adjustments made while testing.
+            product.refresh_from_db()
 
         # ---------------- Store ----------------
         customer_one, customer_two = customers
@@ -1408,10 +1457,14 @@ class Command(BaseCommand):
             DEMO_STUDENTS[2]: students[2],
             DEMO_CUSTOMERS[0]: customer_one,
             DEMO_CUSTOMERS[1]: customer_two,
+            DEMO_STAFF_OTHER: other_staff,
+            DEMO_EMPTY: newcomer,
         }
         account_detail_specs = {
             DEMO_ADMIN: {"address_line": "1 Admin Lane", "city": "Algiers", "wilaya": "Alger"},
             DEMO_STAFF: {"address_line": "2 Staff Street", "city": "Algiers", "wilaya": "Alger"},
+            DEMO_STAFF_OTHER: {"address_line": "3 Shop Street", "city": "Algiers", "wilaya": "Alger"},
+            DEMO_EMPTY: {"address_line": "4 New Tester Street", "city": "Algiers", "wilaya": "Alger"},
             DEMO_STUDENTS[0]: {
                 "is_minor": True,
                 "guardian_phone": "+213 555 040 101",
@@ -1454,10 +1507,31 @@ class Command(BaseCommand):
             self._set_field(
                 season,
                 status=defaults["status"],
-                capacity=defaults["capacity"],
+                capacity=max(defaults["capacity"], season.confirmed_count),
                 price_override=defaults.get("price_override"),
             )
             seasons[index] = season
+
+        groups = {}
+        for index, season in seasons.items():
+            group_status = (
+                SeasonGroup.Status.COMPLETED if season.status == Season.Status.COMPLETED
+                else SeasonGroup.Status.CANCELLED if season.status == Season.Status.CANCELLED
+                else SeasonGroup.Status.ACTIVE if season.status == Season.Status.STARTED
+                else SeasonGroup.Status.OPEN
+            )
+            specs = [("Main group", "المجموعة الرئيسية", season.capacity)]
+            if index in (0, 2):
+                specs = [("Morning", "الصباحية", 2 if index == 0 else 5),
+                         ("Evening", "المسائية", 10 if index == 0 else 5)]
+            for name, name_ar, capacity in specs:
+                group, _ = self._first_or_create(
+                    SeasonGroup, {"season": season, "name": name},
+                    {"name_ar": name_ar, "capacity": capacity, "status": group_status},
+                )
+                if group.enrolled_count > group.capacity:
+                    self._set_field(group, capacity=group.enrolled_count)
+                groups[(index, name)] = group
 
         # Enrollment status matrix: all eleven workflow states, three payment
         # states and programme applications that include every course.
@@ -1465,7 +1539,7 @@ class Command(BaseCommand):
             (2, 0, Enrollment.Status.APPLIED, Decimal("0.00"), FormationPayment.Method.CASH),
             (0, 0, Enrollment.Status.CONTACTED, Decimal("0.00"), FormationPayment.Method.CASH),
             (1, 0, Enrollment.Status.PAYMENT_PENDING, Decimal("0.00"), FormationPayment.Method.CASH),
-            (0, 1, Enrollment.Status.SELECTED, Decimal("0.00"), FormationPayment.Method.CASH),
+            (0, 1, Enrollment.Status.SELECTED, Decimal("1000.00"), FormationPayment.Method.CASH),
             (1, 1, Enrollment.Status.ENTRANCE_PAID, None, FormationPayment.Method.BANK_TRANSFER),
             (0, 2, Enrollment.Status.IN_PROGRESS, None, FormationPayment.Method.CASH),
             (1, 2, Enrollment.Status.CONFIRMED, None, FormationPayment.Method.CARD),
@@ -1476,7 +1550,6 @@ class Command(BaseCommand):
             (2, 5, Enrollment.Status.APPLIED, Decimal("0.00"), FormationPayment.Method.CASH),
             (1, 5, Enrollment.Status.SELECTED, Decimal("0.00"), FormationPayment.Method.CASH),
             (0, 6, Enrollment.Status.ENTRANCE_PAID, None, FormationPayment.Method.CASH),
-            (1, 6, Enrollment.Status.CONFIRMED, None, FormationPayment.Method.CARD),
             (2, 7, Enrollment.Status.WITHDRAWN, Decimal("0.00"), FormationPayment.Method.CASH),
             (1, 7, Enrollment.Status.REJECTED, Decimal("0.00"), FormationPayment.Method.CASH),
         ]
@@ -1500,6 +1573,11 @@ class Command(BaseCommand):
                 price_at_enrollment=season.effective_price,
                 entrance_fee_at_enrollment=season.effective_entrance_fee,
             )
+            group_name = ("Morning" if student_index == 0 or (season_index == 0 and student_index == 1)
+                          else "Evening") if season_index in (0, 2) else "Main group"
+            # One application intentionally waits for staff group assignment.
+            self._set_field(enrollment, group=None if (student_index, season_index) == (2, 5)
+                            else groups[(season_index, group_name)])
             enrollments_by_key[(student_index, season_index)] = enrollment
             if season.program_id:
                 included = list(season.program.formations.all())
@@ -1529,6 +1607,12 @@ class Command(BaseCommand):
                 {"enrollment": enrollment, "old_status": "", "new_status": status},
                 {"changed_by": staff, "note": "Initial demo status."},
             )
+            if status in (Enrollment.Status.CONFIRMED, Enrollment.Status.COMPLETED) and enrollment.balance_due:
+                self._first_or_create(
+                    FormationPayment, {"enrollment": enrollment, "note": "Demo remaining balance"},
+                    {"amount": enrollment.balance_due, "kind": FormationPayment.Kind.BALANCE,
+                     "method": method, "received_by": staff, "reference": f"DEMO-FP-{enrollment.id}-FINAL"},
+                )
 
         # A partial-payment example: entrance fee plus a balance payment.
         partial_enrollment = enrollments_by_key[(0, 2)]
@@ -1560,9 +1644,17 @@ class Command(BaseCommand):
         ]
         sessions_by_key = {}
         for season_index, number, date, topic, completed, hours, teacher_name in session_specs:
+            # Older demo runs/migrations put these shared lectures in the
+            # default group. Reuse them rather than duplicating class hours.
+            if not ClassSession.objects.filter(season=seasons[season_index], group=None, session_number=number).exists():
+                legacy = ClassSession.objects.filter(
+                    season=seasons[season_index], session_number=number, notes="Demo class session.",
+                ).first()
+                if legacy:
+                    self._set_field(legacy, group=None)
             session, _ = self._first_or_create(
                 ClassSession,
-                {"season": seasons[season_index], "session_number": number},
+                {"season": seasons[season_index], "group": None, "session_number": number},
                 {
                     "teacher": teachers[teacher_name],
                     "hours": Decimal(hours) if hours else None,
@@ -1597,6 +1689,99 @@ class Command(BaseCommand):
                 },
                 {"status": status, "marked_by": staff, "note": "Demo attendance record."},
             )
+
+        # Parallel groups share the lectures above, but have separate practical
+        # classes, next lessons and attendance rosters.
+        for group_name, student_index, teacher_name, hour in [
+            ("Morning", 0, "Nadia Cherif", 9), ("Evening", 1, "Yacine Haddad", 17),
+        ]:
+            for number, offset, topic, completed in [
+                (1, -7, f"{group_name} · Sensor calibration", True),
+                (2, 1, f"{group_name} · Next practical class", False),
+            ]:
+                session, _ = self._first_or_create(
+                    ClassSession, {"season": seasons[2], "group": groups[(2, group_name)], "session_number": number},
+                    {"date": today + timedelta(days=offset), "starts_at": dt_time(hour),
+                     "ends_at": dt_time(hour + 2), "topic": topic, "teacher": teachers[teacher_name],
+                     "hours": Decimal("2") if completed else None, "is_completed": completed,
+                     "notes": "Demo group practical class."},
+                )
+                if completed:
+                    self._first_or_create(
+                        Attendance, {"session": session, "enrollment": enrollments_by_key[(student_index, 2)]},
+                        {"status": Attendance.Status.PRESENT, "marked_by": staff, "note": "Demo group attendance."},
+                    )
+
+        from formations.learning import issue_certificate
+        for key in ((0, 3), (1, 3)):
+            enrollment = enrollments_by_key[key]
+            if not Certificate.objects.filter(enrollment=enrollment).exists():
+                issue_certificate(enrollment, staff)
+                self.created += 1
+            else:
+                self.skipped += 1
+
+        # A combined account makes every profile section testable in one login.
+        combined_profile, _ = self._first_or_create(
+            CustomerProfile, {"user": students[0]}, {"phone": student_profiles[0].phone_number},
+        )
+        for name, public, lines in [
+            ("Demo · My learning kit", True, [("DEMO-ARD-UNO", 1), ("DEMO-SEN-DHT22", 2)]),
+            ("Demo · Private project", False, [("DEMO-OUTSTOCK", 1), ("DEMO-LOWSTOCK", 2)]),
+            ("Demo · Empty project list", False, []),
+        ]:
+            wishlist, _ = self._first_or_create(Wishlist, {"customer": students[0], "name": name}, {"is_public": public})
+            for reference, quantity in lines:
+                self._first_or_create(WishlistItem, {"wishlist": wishlist, "product": products[reference]},
+                                      {"quantity": quantity})
+        cart, _ = self._first_or_create(Cart, {"customer": students[0], "status": Cart.Status.ACTIVE})
+        self._first_or_create(CartItem, {"cart": cart, "product": products["DEMO-BRD-830"]}, {"quantity": 2})
+        self._ensure_state_sale(
+            students[0], combined_profile, staff, [("DEMO-ARD-UNO", 1), ("DEMO-BRD-830", 2)],
+            key="profile-paid-pickup", status=Sale.Status.COMPLETED, payment_status=Sale.PaymentStatus.PAID,
+            payment_amount=Decimal("3900"), fulfillment=Sale.FulfillmentMethod.IN_STORE, days_ago=14,
+        )
+        self._ensure_state_sale(
+            students[0], combined_profile, staff, [("DEMO-SEN-DHT22", 2)],
+            key="profile-unpaid-pickup", status=Sale.Status.CONFIRMED, payment_status=Sale.PaymentStatus.UNPAID,
+            fulfillment=Sale.FulfillmentMethod.IN_STORE, days_ago=2,
+        )
+        for index, delivery_status in enumerate([
+            Delivery.Status.PENDING, Delivery.Status.READY, Delivery.Status.IN_TRANSIT,
+            Delivery.Status.FAILED, Delivery.Status.CANCELLED,
+        ]):
+            self._ensure_state_sale(
+                customer_one, profile_one, staff, [("DEMO-JMP-WIRE", 1)],
+                key=f"delivery-{delivery_status.lower()}",
+                status=Sale.Status.CANCELLED if delivery_status == Delivery.Status.CANCELLED else Sale.Status.CONFIRMED,
+                payment_status=Sale.PaymentStatus.UNPAID, fulfillment=Sale.FulfillmentMethod.DELIVERY,
+                delivery_address=address_one, delivery_status=delivery_status,
+                deduct_stock=delivery_status != Delivery.Status.CANCELLED, days_ago=index + 1,
+                shipping_fee=Decimal("500"),
+            )
+        self._ensure_price_quote(
+            customer_one, staff, "price-valid",
+            [("DEMO-ARD-UNO", 1, None, None), ("DEMO-BRD-830", 2, None, None)],
+        )
+        self._ensure_price_quote(
+            customer_one, staff, "price-invalid",
+            [("DEMO-PRICE-CHECK", 1, Decimal("1000"), None), ("DEMO-BRD-830", 2, None, None)],
+        )
+        self._ensure_price_quote(
+            students[0], staff, "approved-discount",
+            [("DEMO-ARD-UNO", 1, None, Decimal("2200")), ("DEMO-BRD-830", 1, None, None)],
+        )
+        self._first_or_create(
+            ProductPriceHistory,
+            {"product": products["DEMO-PRICE-CHECK"], "reason": "Demo quotation price change"},
+            {"old_purchase_price": Decimal("600"), "new_purchase_price": Decimal("600"),
+             "old_selling_price": Decimal("1000"), "new_selling_price": Decimal("1100"), "changed_by": staff},
+        )
+        self._first_or_create(
+            Stock_Update, {"product": products["DEMO-LOWSTOCK"], "action_type": "ADJUSTMENT",
+                           "note": "Demo stocktake · low stock"},
+            {"quantity": 3, "user": staff},
+        )
 
         # ---------------- Management ----------------
         self._first_or_create(
@@ -1723,6 +1908,16 @@ class Command(BaseCommand):
             articles[DEMO_ARTICLE_SLUGS[4]].related_articles.add(
                 articles[DEMO_ARTICLE_SLUGS[0]]
             )
+        self._first_or_create(
+            Task, {"name": DEMO_TASK_NAMES[7]},
+            {"description": "Only the assigned colleague and administrators should see this task.",
+             "start_date": now, "end_date": now + timedelta(days=3),
+             "assigned_to": other_staff, "created_by": admin},
+        )
+        self._first_or_create(
+            Reminder, {"name": DEMO_REMINDER_NAMES[4], "user": other_staff},
+            {"description": "Private reminder for the second staff account.", "due_date": now + timedelta(days=1)},
+        )
 
     # ------------------------------------------------------------------
     # Store helpers
@@ -1732,6 +1927,7 @@ class Command(BaseCommand):
         self, customer, profile, actor, lines, *, key, status, payment_status,
         fulfillment, payment_amount=None, delivery_address=None,
         delivery_status=None, note="", deduct_stock=True,
+        days_ago=0, shipping_fee=Decimal("0.00"),
     ):
         marker = f"{DEMO_SALE_MARKER} · {key}"
         subtotal = Decimal("0.00")
@@ -1740,7 +1936,7 @@ class Command(BaseCommand):
             product = Product.objects.get(reference=reference)
             subtotal += product.price * quantity
             prepared.append((product, quantity))
-        sale, _ = self._first_or_create(
+        sale, created = self._first_or_create(
             Sale,
             {"internal_note": marker},
             {
@@ -1752,13 +1948,16 @@ class Command(BaseCommand):
                 "payment_status": payment_status,
                 "currency": "DZD",
                 "subtotal": subtotal,
-                "total": subtotal,
+                "shipping_fee": shipping_fee,
+                "total": subtotal + shipping_fee,
                 "customer_note": note,
                 "completed_at": timezone.now() if status == Sale.Status.COMPLETED else None,
                 "cancelled_at": timezone.now() if status == Sale.Status.CANCELLED else None,
                 "returned_at": timezone.now() if status == Sale.Status.RETURNED else None,
             },
         )
+        if created and days_ago:
+            Sale.objects.filter(pk=sale.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
         for product, quantity in prepared:
             self._first_or_create(
                 SaleItem,
@@ -1782,6 +1981,11 @@ class Command(BaseCommand):
                     },
                     {"quantity": quantity, "user": actor},
                 )
+                if status == Sale.Status.RETURNED:
+                    self._first_or_create(
+                        Stock_Update, {"product": product, "action_type": "IN", "note": f"{marker} · return · {product.reference}"},
+                        {"quantity": quantity, "user": actor},
+                    )
         if payment_amount:
             self._first_or_create(
                 StorePayment,
@@ -1804,13 +2008,37 @@ class Command(BaseCommand):
                     "postal_code": address.postal_code if address else "",
                     "tracking_number": f"DEMO-{key.upper()}",
                     "estimated_delivery_date": timezone.localdate() + timedelta(days=3),
-                    "shipped_at": (timezone.now() - timedelta(days=1)) if delivery_status != Delivery.Status.PENDING else None,
+                    "shipped_at": (timezone.now() - timedelta(days=1)) if delivery_status in (
+                        Delivery.Status.SHIPPED, Delivery.Status.IN_TRANSIT, Delivery.Status.DELIVERED,
+                        Delivery.Status.RETURNED, Delivery.Status.FAILED,
+                    ) else None,
                     "delivered_at": (timezone.now() - timedelta(days=1)) if delivery_status == Delivery.Status.DELIVERED else None,
                     "returned_at": (timezone.now() - timedelta(days=1)) if delivery_status == Delivery.Status.RETURNED else None,
                 },
             )
             self._set_field(delivery, status=delivery_status)
         return sale
+
+    def _ensure_price_quote(self, customer, actor, key, lines):
+        prepared = []
+        for reference, quantity, snapshot, final in lines:
+            product = Product.objects.get(reference=reference)
+            snapshot = product.price if snapshot is None else snapshot
+            prepared.append((product, quantity, snapshot, snapshot if final is None else final))
+        subtotal = sum(price * quantity for _, quantity, price, _ in prepared)
+        total = sum(final * quantity for _, quantity, _, final in prepared)
+        quote, _ = self._first_or_create(
+            Proforma, {"note": f"{DEMO_PROFORMA_MARKER} · {key}"},
+            {"customer": customer, "created_by": actor, "subtotal": subtotal,
+             "total": total, "discount_total": subtotal - total},
+        )
+        for product, quantity, price, final in prepared:
+            self._first_or_create(
+                ProformaItem, {"proforma": quote, "product": product},
+                {"product_name": product.name, "product_reference": product.reference,
+                 "quantity": quantity, "unit_price": price, "final_unit_price": final},
+            )
+        return quote
 
     def _ensure_state_proforma(
         self, customer, profile, actor, *, key, status, valid_until,
@@ -1870,7 +2098,7 @@ class Command(BaseCommand):
     ):
         existing = Sale.objects.filter(
             customer=customer,
-            internal_note__startswith=DEMO_SALE_MARKER,
+            internal_note=f"{DEMO_SALE_MARKER} · {note}",
         ).first()
         if existing is not None:
             self.skipped += 1
@@ -1950,7 +2178,7 @@ class Command(BaseCommand):
     def _ensure_demo_proforma(self, customer, profile, actor, lines):
         existing = Proforma.objects.filter(
             customer=customer,
-            note__startswith=DEMO_PROFORMA_MARKER,
+            note=f"{DEMO_PROFORMA_MARKER} · Quotation for a school lab order.",
         ).first()
         if existing is not None:
             self.skipped += 1

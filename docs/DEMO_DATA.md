@@ -1,207 +1,230 @@
-# Demo data
+# Demo data and testing walkthrough
 
-`seed_demo_data` fills every part of Learn Me with realistic sample records so
-you can preview public pages and staff workspaces without entering data by hand.
-It covers accounts, articles, warehouse stock, store orders, courses/programs,
-classes, attendance and the office task list.
+`seed_demo_data` provides a connected test dataset for Learn Me: public discovery,
+account profiles, school operations, shopping, stock, articles and staff work.
+It includes both populated and empty accounts, successful workflows and
+rejected/cancelled/returned examples.
 
-The command is **idempotent**: running it again skips records that already exist.
-It never overwrites real records and never wipes the database. Demo-owned fields
-that newer features added (product summaries, delivery modes, account details,
-etc.) are backfilled automatically.
+## Load the data
 
-## Quick start
-
-### With Docker
-
-Add this to `.env`:
-
-```dotenv
-LOAD_DEMO_DATA=true
-```
-
-Then start or restart the site:
+From the repository root:
 
 ```bash
-docker compose up --build -d
-docker compose logs -f web
-```
-
-The entrypoint runs `migrate`, then `seed_demo_data`, then Gunicorn. On later
-starts the command only fills in anything that is missing.
-
-To seed an already-running container without restarting it:
-
-```bash
+# Deploy the current command and add missing demo scenarios.
+docker compose up -d --build web
 docker compose exec web python manage.py seed_demo_data
+
+# Rebuild the reserved demo dataset with fresh dates and default states.
+docker compose exec web python manage.py seed_demo_data --reset
+
+# Remove the demo dataset.
+docker compose exec web python manage.py seed_demo_data --clear
 ```
 
-### With plain Python
+With a local Python environment, use `python manage.py seed_demo_data` with the
+same options after `python manage.py migrate`.
 
-```bash
-export DJANGO_SECRET_KEY=local-dev-secret
-export DATABASE_URL=sqlite:///db.sqlite3   # or your PostgreSQL URL
-python manage.py migrate
-python manage.py seed_demo_data
-python manage.py runserver_lan
-```
+Optional startup seeding is controlled by `LOAD_DEMO_DATA=true` in `.env`.
+Leave it false when you want your manual workflow changes to survive restarts.
+If enabled, cleared examples will be created again on the next startup.
 
-`runserver_lan` binds to `0.0.0.0:8000` so other devices on the same Wi-Fi can
-open the site. See [LAN_ACCESS.md](LAN_ACCESS.md).
+### Repeat, reset and password behaviour
 
-## Demo sign-in accounts
+- Normal seeding reuses reserved demo keys and adds missing scenarios. It does
+  not duplicate transactions or certificates. Existing passwords, catalogue
+  prices, stock quantities and certificate/document URLs are retained.
+- It **does normalise selected demo fields**, including enrollment status,
+  course membership/group assignments, season status and course descriptions.
+  It is not a no-op after manually editing those examples.
+- Dates are relative to the **creation** day. Normal seeding keeps existing
+  dates; use `--reset` when you need fresh application windows and next classes.
+- `--reset` recreates demo records, passwords and document tokens. Old demo
+  certificate, invoice and quotation links will no longer identify the new rows.
+- `--clear` and `--reset` are mutually exclusive. Neither flushes the database.
+- Reserved usernames, `DEMO-*` product references, `Demo · …` names, catalogue
+  slugs listed in the command and `Demo seed` transaction markers identify the
+  demo set. Use different keys for your own records. Personal activity under
+  demo accounts is disposable during cleanup.
+- Shared objects still referenced outside the demo set are retained and reported.
+  For example, a non-demo student's application keeps its demo season/course.
+  Existing shared taxonomy is kept while other content uses it.
 
-All demo accounts use the same password. The default is `demo12345`.
+See [DATA_PERSISTENCE.md](DATA_PERSISTENCE.md) for database backup commands.
 
-| Username | Role | What it unlocks |
-| --- | --- | --- |
-| `demo_admin` | Superuser | Django admin, groups, everything |
-| `demo_staff` | Staff | All staff workspaces (stock, store, courses, management) |
-| `demo_student_1` | Student | Minor account with guardian phone, applications, course/program interests |
-| `demo_student_2` | Student | Confirmed enrollment, program interest |
-| `demo_student_3` | Student | Pending applications |
-| `demo_customer_1` | Customer | Cart, public wishlist, delivered and returned orders |
-| `demo_customer_2` | Company customer | In-store sales, private wishlist, proformas |
+## Accounts
 
-Set a different password when seeding:
+New demo accounts use **`demo12345`**, unless `--password` or `DEMO_PASSWORD`
+supplies a different value. Existing accounts keep their passwords.
 
-```bash
-python manage.py seed_demo_data --password "a-better-demo-password"
-# or
-DEMO_PASSWORD="a-better-demo-password" python manage.py seed_demo_data
-```
-
-If an account already exists, the command leaves its password and roles
-unchanged. Use `--reset` (described below) to delete and recreate the demo
-accounts, or change the password normally:
-
-```bash
-docker compose exec web python manage.py changepassword demo_staff
-```
-
-> These are **demo** accounts with a known default password. Use `--clear` before
-> putting a database with demo data on a public network, or at least change the
-> passwords.
-
-## What gets created
-
-| Section | Demo-owned sample records |
+| Username | Purpose |
 | --- | --- |
-| Accounts | 7 users with shared `AccountDetails` (address, city, wilaya); one minor with a guardian phone; 2 staff groups |
-| Articles | 2 categories, 5 tags, 6 articles: published EN/AR/bilingual, a staff draft and a future-dated scheduled article |
-| Stock | 2 blocks, 5 sub-blocks, 3 parent + 6 child product categories, 10 products (all with `summary`/`summary_ar`), 1 low-stock and 1 out-of-stock product, 1 price-history row, audited opening and sales stock movements |
-| Store | 2 customer profiles (individual and company), 3 contacts/addresses, 3 wishlists (public customer, public guest, private), 3 carts (active, checked out, abandoned), 6 sales, mixed payments, 3 deliveries and 5 proformas covering draft/issued/accepted/expired/converted states |
-| Courses | 2 categories, 3 tags, 2 teachers, 3 programs (1 draft), 4 courses (1 draft), on-site/hybrid/online modes, course kits, 2 published program detail pages, course and program interests |
-| Classes | 8 seasons covering open/started/completed/draft/cancelled, 17 enrollments across all workflow statuses, 9 formation payments, 7 class sessions, 10 attendance records and status history; program enrollments include every related course |
-| Management | 7 tasks (completed, overdue and group-owned variants) and 4 reminders (including a completed one) |
+| `demo_admin` | Superuser; user/group administration and below-cost price approval |
+| `demo_staff` | School and shop staff; member of both demo teams |
+| `demo_staff_other` | Second staff member; shop-team membership, own task and private reminder |
+| `demo_student_1` | **Start here:** combined student/customer profile, minor/guardian details, applications, interests, 50% current course, completed course/certificate, orders, quotations, cart and multiple wishlists |
+| `demo_student_2` | Student with evening-group learning, paid/confirmed applications and a certificate |
+| `demo_student_3` | Student with pending, withdrawn and left-course examples; an application awaiting group assignment |
+| `demo_customer_1` | Individual customer with shopping activity and **empty learning sections** |
+| `demo_customer_2` | Company customer, in-store orders, private wishlist and historical quotations |
+| `demo_new` | Both roles, **no activity**; use for first applications, wishlist creation and first checkout |
 
-Dates are relative to the day you run the command, so open seasons and class
-sessions stay meaningful. The in-progress season has completed past sessions and
-future sessions; the scheduled article stays hidden from visitors until its date.
+```bash
+docker compose exec web python manage.py seed_demo_data --password "your-test-password"
+# Change an existing account's password without rebuilding its records:
+docker compose exec web python manage.py changepassword demo_student_1
+```
 
-After a successful seed the command prints the shareable guest wishlist URL plus
-the canonical course, program and product links.
+The command prints actual product, guest-wishlist, invoice, quotation and
+certificate URLs. Product IDs and signed/UUID tokens depend on the database;
+do not assume product ID `1`.
 
-## Browse the sample data
+## 1. Account and profile
 
-After starting the site:
+Sign in as `demo_student_1`, then click **Account**, or open `/account/`.
 
-| Page | Address |
+| Profile section | What to check |
 | --- | --- |
-| Home | `http://localhost:8000/` |
-| Courses (catalogue and programs) | `http://localhost:8000/courses/` |
-| Programs only | `http://localhost:8000/courses/?view=programs` |
-| Program detail | `http://localhost:8000/courses/program/electronics-technician-starter/` |
-| Course detail | `http://localhost:8000/courses/formation/electronics-basics/` |
-| Courses staff workspace | `http://localhost:8000/courses/?workspace=1` |
-| Store | `http://localhost:8000/store/` |
-| Product detail | `http://localhost:8000/store/product/1/` |
-| Shared guest wishlist | URL printed by the seed command |
-| Store staff workspace | `http://localhost:8000/store/?workspace=1` |
-| Stock workspace | `http://localhost:8000/stock/` |
-| Articles | `http://localhost:8000/articles/` |
-| Management | `http://localhost:8000/management/` |
-| Staff hub | `http://localhost:8000/admin/` |
-| Django admin | `http://localhost:8000/admin/django/` |
+| Overview | Current-course, application, certificate and order counters |
+| My learning | Arduino & Sensors at 50%; Morning group; tomorrow's practical class; attendance; completed Electronics Basics at 100% |
+| Certificates | On the completed course, open **View certificate**, its visible URL, or **Download certificate**; the PDF QR opens the same verification page |
+| Applications | Filter by status; check season/group information and included courses for program applications |
+| Interested courses | Saved course and program links |
+| Orders | Paid and unpaid pickup orders; invoice View/Download links |
+| Wishlists | Public learning kit, private project containing low/out-of-stock items, and an empty list |
 
-`/formations/` remains as an alias for `/courses/`. Sign in with `demo_staff`
-for staff screens. Use `demo_admin` for Django admin and group management.
-Student and customer accounts show the non-staff views.
+Also test direct links such as `/account/?section=learning`, browser Back,
+refresh, password changes, signing out, mobile width, dark mode, and EN/FR/AR.
+Use a second browser/private window to compare accounts without sharing sessions.
 
-## Repeat safely
+`demo_customer_1` must show orders/wishlists but no learning activity.
+`demo_new` starts with empty activity sections. Signing in from `/account/`
+returns to the profile. An anonymous request to `/api/account/profile/` is denied.
+
+## 2. Courses, applications, groups and teaching
+
+Public catalogue: `/courses/`. Staff workspace: `/courses/?workspace=1`.
+
+- Three published courses cover **on-site, hybrid and online** delivery; a draft
+  course and draft program are visible to staff only.
+- Published program `/courses/program/electronics-technician-starter/` includes
+  Electronics Basics, Arduino & Sensors, and Soldering & Repair.
+- Course `/courses/formation/electronics-basics/` has an upcoming intake:
+  its **Morning group is full**, while Evening has available places.
+- Eight seasons include open, started, completed, draft, cancelled, program,
+  price-override and full-intake examples. An application cannot be submitted
+  to a draft, full, cancelled or already-started intake.
+- Use `demo_new` to express interest and apply to the upcoming Evening group or
+  a published program. Program enrollment includes every course at the program fee.
+- Existing enrollments cover all eleven application states: applied, contacted,
+  selected, payment pending, entrance paid, confirmed, in progress, completed,
+  rejected, withdrawn and left before completion.
+- Payment examples include unpaid, below-entrance partial, entrance-paid and
+  fully paid balances; staff can record another installment or the remaining balance.
+- The current Arduino season has **Morning and Evening practical groups**, each
+  with its own session numbers, teacher, attendance and next class. Shared lectures
+  count for both groups. The two students must not see the other group's practicals.
+- Attendance includes present, absent, late and excused. Planned classes are
+  separate from completed classes. Teacher-hour totals count each completed class
+  once, not once per student.
+- In **Seasons**, change group assignments and review certificates. To test a
+  new completion, finish the remaining classes with an actual teacher/hours and
+  dates no later than today, then confirm completion and issue the certificate.
+- Course component kits contain required and optional products; review per-student
+  quantities and the staff season requirement totals.
+
+Two certificates are already issued. They are verifiable without login and
+remain at the same URL across ordinary seed runs.
+`/formations/` remains an alias for `/courses/`.
+
+## 3. Store, invoices and quotation validity
+
+Customer documents: `/store/?account=1`.
+Quotation tab: `/store/?account=1&documents=quotations`.
+Staff workspace: `/store/?workspace=1`.
+
+- Orders cover confirmed, completed, cancelled and returned; payments cover
+  unpaid, partial, paid and refunded. Some orders have earlier dates for testing
+  date filters, totals, item counts and sorting.
+- Pickup orders require no delivery address. Delivery examples include a fee
+  and **every delivery status**: pending, ready, shipped, in transit, delivered,
+  returned, failed and cancelled.
+- Check invoice **View / Download**, anonymous signed URLs and PDF QR codes.
+- An active cart is ready for checkout; checked-out and abandoned carts provide
+  historical states. Use `demo_new` to test an empty cart, then add items.
+- Multiple wishlists demonstrate public/private access, quantities, empty lists,
+  and guest sharing. The seed prints the guest wishlist URL.
+
+### Price-based quotations
+
+Log in as `demo_customer_1` and switch between **Orders** and **Proforma quotations**.
+Staff can identify each quotation by its `Demo seed · …` note.
+
+| Scenario note | Initial result |
+| --- | --- |
+| `price-valid` | Valid; both saved catalogue prices match |
+| `price-invalid` | Invalid; one of two lines has changed |
+| `approved-discount` | Valid despite an approved discount; belongs to `demo_student_1` |
+
+For the invalid example, find product **`DEMO-PRICE-CHECK`** in the staff store:
+
+1. Its current selling price is **1,100 DZD**; the quotation saved **1,000 DZD**.
+2. Open the quotation online and download its PDF; both show Invalid.
+3. Change the selling price to **1,000 DZD**.
+4. Refresh documents or return focus to the account page: the quotation becomes
+   Valid. Reopen/download it to check the updated status.
+5. Change the price back to **1,100 DZD**: it becomes Invalid again.
+
+Changing purchase cost alone does not affect validity. Approved discounts compare
+against the saved **catalogue** price, not the discounted final price.
+The PDF records validity at download time; its QR opens the live check.
+Invalid quotations cannot convert to orders; converted quotations cannot convert twice.
+
+Older draft/issued/accepted/expired/converted database examples remain to test
+compatibility. The customer/staff UI exposes **only Valid or Invalid**; legacy
+workflow status and expiry dates do not decide price validity.
+
+## 4. Stock and pricing
+
+Open `/stock/` as staff:
+
+- Blocks, subblocks, category/subcategory trees, coordinates and references.
+- Eleven products include normal stock, **`DEMO-LOWSTOCK` = 3**,
+  **`DEMO-OUTSTOCK` = 0**, and the dedicated quotation-price example.
+- Product summaries and Arabic summaries support catalogue and language tests.
+- Ledger examples include IN, OUT and ADJUSTMENT; returned sales add stock back.
+- Price-history rows and staff price edits support the purchase/selling-price workflow.
+- Try a below-cost price as staff (rejected), then as `demo_admin` (allowed).
+- Normal seeding preserves manually changed stock and prices rather than restoring
+  opening quantities. Use stock movements for corrections or reset the demo set.
+
+## 5. Articles and team work
+
+| Area | Scenarios |
+| --- | --- |
+| `/articles/` | Published EN/AR/bilingual articles, Arabic-only fallback, rich text, related articles, category/tag filters |
+| Article staff editor | Draft and future-scheduled article, edit/publish, category/tag creation |
+| `/management/` | Individual/group tasks, overdue/upcoming/completed tasks, private reminders |
+| `demo_staff_other` | Sees shop-team work and its own task; compare against the first staff account's private task/reminder |
+| `demo_admin` | Team/group membership management and access to staff assignments |
+| `/admin/`, `/admin/django/` | Workspace hub and database administration |
+
+The command does not create uploaded image files. Empty-image placeholders are
+included; upload your own images through the editor/product/course forms to test
+media storage.
+
+## Automated verification
 
 ```bash
-# Create anything that is missing; leave existing records alone.
-python manage.py seed_demo_data
-
-# Delete only the demo records this command owns, then recreate them.
-python manage.py seed_demo_data --reset
-
-# Delete only the demo records and stop (do not recreate).
-python manage.py seed_demo_data --clear
+docker compose exec web python manage.py check
+docker compose exec web python manage.py test index.tests.SeedDemoDataTests --noinput
 ```
 
-What `--reset` and `--clear` will and will not delete:
+The seed regression tests cover scenario presence, profile isolation, group-specific
+progress, certificate links, all application/delivery/payment states, changed-price
+invalidation/restoration, repeated-run stock/password/token stability, reset and
+cleanup preserving unrelated records.
 
-- They target specific demo keys: `demo_*` accounts, `DEMO-*` product references,
-  known article slugs, known course/program slugs, known season/task/reminder
-  names, and sales/proformas carrying the `Demo seed` marker.
-- They never drop tables, flush the database, or delete real records.
-- Shared taxonomy (categories, tags, blocks) is only removed when no remaining
-  record uses it.
-- If a real sale, cart or formation still references a demo product or block,
-  that demo object is kept and a warning is printed. Delete or reassign the real
-  reference first if you want a full cleanup.
-
-`--reset` is useful while designing the UI: it restores a predictable sample set
-without touching your own data.
-
-## Check the result
-
-From a shell:
-
-```bash
-docker compose exec web python manage.py shell -c "
-from django.contrib.auth import get_user_model
-from index.models import AccountDetails
-from articles.models import Article
-from stock.models import Product, Stock_Update
-from store.models import Sale, Proforma, Wishlist
-from formations.models import Formation, Program, Season, Enrollment
-from management.models import Task, Reminder
-print('users', get_user_model().objects.filter(username__startswith='demo_').count())
-print('account details', AccountDetails.objects.count())
-print('articles', Article.objects.count())
-print('products', Product.objects.count(), 'stock movements', Stock_Update.objects.count())
-print('sales', Sale.objects.count(), 'proformas', Proforma.objects.count(), 'wishlists', Wishlist.objects.count())
-print('programs', Program.objects.count(), 'courses', Formation.objects.count())
-print('seasons', Season.objects.count(), 'enrollments', Enrollment.objects.count())
-print('tasks', Task.objects.count(), 'reminders', Reminder.objects.count())
-"
-```
-
-On a clean demo database you should see at least 7 demo users, 7 account
-details, 6 articles, 10 products, 16 stock movements, 6 sales, 5 demo proformas,
-3 programs, 4 courses, 8 seasons, 17 enrollments, 7 tasks and 4 reminders.
-Counts can be higher if you added your own records; the seed never deletes them.
-
-## Notes
-
-- Demo records do not include image files. Interfaces use their normal
-  empty-image placeholders; upload an image through the staff screens if you want
-  to test media handling.
-- Full course/program descriptions are plain text. The public pages render them
-  as text, not raw HTML.
-- Demo sales deduct stock through the audited stock ledger, so stock screens and
-  sale receipts agree. The seed also restores opening-stock history for products
-  that already existed.
-- The demo password warning is printed whenever the default password is used.
-  That is expected on a throwaway demo database.
-
-## Uninstall the demo data
-
-```bash
-python manage.py seed_demo_data --clear
-```
-
-This leaves schema, real accounts, real catalogue records and uploads untouched.
+On a fresh seed there are **9 named users, 11 products, 4 courses, 3 programs,
+8 seasons, 10 groups, 16 enrollments, 2 certificates, 11 class sessions,
+13 orders and 8 quotations**. Existing older demos or manual testing can increase
+these counts; use `--reset` for the exact fresh baseline.

@@ -57,7 +57,7 @@ from .serializers import (
 )
 
 User = get_user_model()
-from .learning import enrollment_sessions, issue_certificate, learning_progress, certificate_data
+from .learning import enrollment_sessions, issue_certificate, learning_progress, certificate_data, generate_group_schedule
 
 
 class IsWorker(BasePermission):
@@ -255,7 +255,7 @@ class StudentViewSet(
     viewsets.GenericViewSet,
 ):
     permission_classes = [IsWorker]
-    queryset = StudentProfile.objects.select_related("user").all()
+    queryset = StudentProfile.objects.select_related("user").prefetch_related("wishlist_entries__formation", "wishlist_entries__program").all()
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -290,6 +290,8 @@ class WishlistViewSet(
         return Response(self.get_serializer(entry).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
+
+
 class SeasonGroupViewSet(viewsets.ModelViewSet):
     serializer_class = SeasonGroupSerializer
     permission_classes = [IsWorkerOrReadOnly]
@@ -302,10 +304,47 @@ class SeasonGroupViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(season_id=self.request.query_params["season"])
         return queryset
 
+    def _expand_season_capacity(self, season):
+        total = season.groups.exclude(status="CANCELLED").aggregate(total=Sum("capacity"))["total"] or 0
+        if total > 32767:
+            raise ValidationError({"capacity": "Total group capacity cannot exceed 32767."})
+        if total > season.capacity:
+            season.capacity = total
+            season.save(update_fields=["capacity", "updated_at"])
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        season = Season.objects.select_for_update().get(pk=serializer.validated_data["season"].pk)
+        serializer.save()
+        self._expand_season_capacity(season)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        season = Season.objects.select_for_update().get(pk=serializer.instance.season_id)
+        # Assignments lock the same season; recheck occupancy after acquiring it.
+        serializer.validate(serializer.validated_data)
+        serializer.save()
+        self._expand_season_capacity(season)
+
     def perform_destroy(self, instance):
         if instance.enrollments.exists() or instance.class_sessions.exists():
             raise ValidationError("A group with students or classes cannot be deleted.")
+        if instance.season.groups.exclude(pk=instance.pk).count() == 0:
+            raise ValidationError("A season must have at least one group.")
         instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="generate-schedule", permission_classes=[IsWorker])
+    @transaction.atomic
+    def generate_schedule(self, request, pk=None):
+        group = SeasonGroup.objects.select_for_update().select_related("season").get(pk=self.get_object().pk)
+        created = generate_group_schedule(
+            group,
+            weekday=request.data.get("weekday"),
+            starts_at=request.data.get("starts_at"),
+            ends_at=request.data.get("ends_at"),
+            replace_future=str(request.data.get("replace_future", "false")).lower() in ("1", "true", "yes"),
+        )
+        return Response({"created_sessions": created, "group": SeasonGroupSerializer(group).data})
 
 
 class SeasonViewSet(viewsets.ModelViewSet):

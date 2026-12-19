@@ -7,12 +7,21 @@ Backend: [`formations`](../../formations/README.md).
 
 - `/formations/`: search/filter by category, tag and level with searchable
   dropdowns; view formations/programs, sign in/register and apply to a season.
-- `/formations/?workspace=1`: staff navigation for applications, seasons, students,
-  attendance, catalogue, programs and **Teachers & hours**.
-- **Catalogue → Categories & tags**: search, create, edit and delete categories
+- `/courses/?workspace=1`: staff navigation starts with **Courses**, then
+  **Programs**, followed by overview, applications, seasons, students,
+  attendance and **Teachers & hours**.
+- **Courses → Categories & tags**: search, create, edit and delete categories
   and tags. Formation category/tag fields use searchable multi-select menus.
 - **Teachers & hours → Teacher directory**: add/edit/archive teachers.
-- **Catalogue → Responsible teachers**: assign formation responsibility.
+- **Courses → Add course**: complete course details, teacher, media, fees,
+  categories/tags and component kits. **Programs → Add program** supports
+  full program details and explicitly ordered courses.
+- **Courses → Responsible teachers**: assign formation responsibility.
+- **Seasons → Create season** creates one named group with a fixed capacity.
+  **Season groups → Add group** creates additional groups and expands season
+  capacity when needed. **Applications → Group** assigns students during review.
+- Dark workspace styling covers filters, badges, tables, forms and portaled
+  dropdowns; native date/select controls follow the dark color scheme.
 - **Attendance → Teacher & teaching hours**: record the actual teacher, decimal
   hours and completion status for a selected class. Save the teaching record
   separately from attendance.
@@ -36,7 +45,8 @@ account/navigation checks, build and use Django's `/formations/`.
 The build type-checks and writes `formations/static/formations/` and
 `formations/templates/formations/index.html`. Deploy with `collectstatic`.
 
-`src/App.tsx` contains the catalogue/workspace screens; `components/Teachers.tsx`
+`src/App.tsx` contains the catalogue/workspace screens; `src/staff.css` contains
+workspace-specific layout and dark-mode refinements. `components/Teachers.tsx`
 and `TaxonomyManager.tsx` hold the new directory/report controls.
 `lib/api.ts` handles JWT/session/CSRF and paginated API lists.
 Backend checks: `python manage.py test formations` from the repository root.

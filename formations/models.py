@@ -396,6 +396,13 @@ class SeasonGroup(models.Model):
     name_ar = models.CharField(max_length=120, blank=True)
     capacity = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    teacher = models.ForeignKey(
+        Teacher, null=True, blank=True, on_delete=models.PROTECT, related_name="responsible_groups",
+        help_text="Responsible teacher for this group.",
+    )
+    study_weekday = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(6)])
+    study_starts_at = models.TimeField(null=True, blank=True)
+    study_ends_at = models.TimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["season__starts_on", "name", "id"]
@@ -553,6 +560,10 @@ class Payment(models.Model):
 class ClassSession(models.Model):
     teacher = models.ForeignKey(
         Teacher, null=True, blank=True, on_delete=models.PROTECT, related_name="sessions",
+    )
+    substitute_teacher = models.ForeignKey(
+        Teacher, null=True, blank=True, on_delete=models.PROTECT, related_name="substitute_sessions",
+        help_text="Set when another teacher covered this class.",
     )
     hours = models.DecimalField(
         max_digits=4, decimal_places=2, null=True, blank=True,

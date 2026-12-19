@@ -178,6 +178,7 @@ export interface StudentProfile {
   full_name: string;
   phone_number: string;
   created_at: string;
+  interests?: WishlistEntry[];
 }
 
 export interface WishlistEntry {
@@ -262,6 +263,8 @@ export interface ClassSession {
   group_name: string;
   teacher: number | null;
   teacher_name: string;
+  substitute_teacher?: number | null;
+  substitute_teacher_name?: string;
   hours: string | null;
   is_completed: boolean;
   target_title: string;
@@ -276,6 +279,7 @@ export interface ClassSession {
   topic: string;
   notes: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface Attendance {
@@ -309,12 +313,18 @@ export interface ApiUser {
 }
 
 export interface SeasonGroup {
+  [key: string]: unknown;
   id: number;
   season: number;
   name: string;
   name_ar?: string;
   capacity: number;
   status: "OPEN" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+  teacher: number | null;
+  teacher_name: string;
+  study_weekday: number | null;
+  study_starts_at: string | null;
+  study_ends_at: string | null;
   enrolled_count: number;
   remaining_places: number;
 }
@@ -333,6 +343,8 @@ export interface LearningSession {
   ends_at: string | null;
   topic: string;
   teacher_name: string;
+  substitute_teacher_name?: string;
+  updated_at?: string;
   group_name: string;
   is_completed: boolean;
   attendance: Attendance["status"] | null;

@@ -1,4 +1,5 @@
 from datetime import timedelta, time
+import json
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
-from .models import Attendance, Category, Certificate, ClassSession, Enrollment, Formation, Program, ProgramFormation, Season, SeasonGroup, StudentProfile, Teacher, WishlistEntry
+from .models import Attendance, Category, Certificate, ClassSession, Enrollment, Formation, Program, ProgramFormation, Season, SeasonGroup, StudentProfile, Tag, Teacher, WishlistEntry
 from .certificates import certificate_qr
 
 
@@ -98,6 +99,51 @@ class GroupLearningCertificateTests(APITestCase):
         payload["date"] = str(self.season.ends_on+timedelta(days=1))
         payload["session_number"] = 3
         self.assertEqual(self.client.post("/courses/api/sessions/", payload, format="json").status_code, 400)
+
+    def test_named_initial_group_and_additional_groups_expand_season_capacity(self):
+        self.client.force_authenticate(self.staff)
+        payload = {"formation": self.course.pk, "name": "Small intake", "starts_on": str(self.today),
+                   "ends_on": str(self.today + timedelta(days=30)), "capacity": 1, "status": "OPEN",
+                   "initial_group_name": "Morning", "initial_group_name_ar": "الصباح"}
+        result = self.client.post("/courses/api/seasons/", payload, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        season = Season.objects.get(pk=result.data["id"])
+        self.assertEqual(season.groups.count(), 1)
+        initial = season.groups.get()
+        self.assertEqual((initial.name, initial.name_ar, initial.capacity), ("Morning", "الصباح", 1))
+        Enrollment.objects.create(student=self.student, season=season, group=initial, price_at_enrollment=100, status="CONFIRMED")
+        result = self.client.post("/courses/api/groups/", {"season": season.pk, "name": "Evening", "capacity": 2}, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        extra = result.data["id"]
+        season.refresh_from_db()
+        self.assertEqual(season.capacity, 3)
+        result = self.client.post("/courses/api/enrollments/", {"student_id": self.other.pk, "season": season.pk, "group": extra}, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.data["group"], extra)
+        self.assertEqual(self.client.patch(f"/courses/api/groups/{extra}/", {"capacity": 4}, format="json").status_code, 200)
+        season.refresh_from_db()
+        self.assertEqual(season.capacity, 5)
+        self.assertEqual(self.client.patch(f"/courses/api/seasons/{season.pk}/", {"initial_group_name": "Wrong"}, format="json").status_code, 400)
+        self.assertEqual(season.groups.count(), 2)
+        for capacity in (0, -1):
+            payload["capacity"] = capacity
+            self.assertEqual(self.client.post("/courses/api/seasons/", payload, format="json").status_code, 400)
+        self.assertEqual(Season.objects.filter(name="Small intake").count(), 1)
+
+    def test_review_assigns_pending_application_without_changing_status(self):
+        self.client.force_authenticate(self.staff)
+        self.other_enrollment.status = "APPLIED"
+        self.other_enrollment.group = None
+        self.other_enrollment.save()
+        endpoint = f"/courses/api/enrollments/{self.other_enrollment.pk}/assign-group/"
+        response = self.client.post(endpoint, {"group": self.a.pk}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["status"], "APPLIED")
+        self.assertEqual(response.data["group"], self.a.pk)
+        self.assertEqual(self.a.enrolled_count, 2)
+        self.assertEqual(self.client.post(endpoint, {"group": self.a.pk}, format="json").status_code, 200)
+        self.client.force_authenticate(self.other.user)
+        self.assertEqual(self.client.post(endpoint, {"group": self.b.pk}, format="json").status_code, 403)
 
     def test_group_capacity_and_cross_season_assignment_are_enforced(self):
         third = StudentProfile.objects.create(user=get_user_model().objects.create_user("third-group-student"), phone_number="0550100003")
@@ -489,3 +535,44 @@ class LearningDiscoveryTests(APITestCase):
         self.assertEqual(cleared.status_code, 200, cleared.data)
         self.assertEqual(cleared.data["categories"], [])
         self.assertEqual(cleared.data["formations"], [])
+
+    def test_course_editor_persists_kit_teacher_and_clearable_taxonomy(self):
+        from stock.models import Block, Product, SubBlock
+        product = Product.objects.create(name="Sensor", reference="EDITOR-SENSOR",
+            subblock=SubBlock.objects.create(name="Shelf", block=Block.objects.create(name="Lab")))
+        teacher = Teacher.objects.create(name="Course teacher")
+        tag = Tag.objects.create(name="Practical", slug="practical")
+        payload = {
+            "title": "Complete course", "title_ar": "دورة كاملة", "slug": "complete-course",
+            "description": "Full details", "description_ar": "تفاصيل", "short_description": "Summary",
+            "duration_hours": 12, "duration_weeks": "", "price": "150", "entrance_fee": "25",
+            "teacher": teacher.pk, "category_ids": json.dumps([self.category.pk]),
+            "tag_ids": json.dumps([tag.pk]), "is_published": True,
+            "component_items": json.dumps([{"product_id": product.pk, "quantity": 2, "is_optional": False, "note": "Bring two", "note_ar": "اثنان"}]),
+        }
+        self.client.force_authenticate(self.staff)
+        result = self.client.post("/courses/api/catalog/", payload, format="multipart")
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.data["teacher"], teacher.pk)
+        self.assertEqual(result.data["components"][0]["quantity"], 2)
+        self.assertEqual(result.data["components"][0]["note_ar"], "اثنان")
+        self.assertIsNone(result.data["duration_weeks"])
+        listed = self.client.get("/courses/api/catalog/", {"search": "Complete course"}).data["results"][0]
+        self.assertEqual(listed["components"][0]["product"], product.pk)
+        url = "/courses/api/catalog/complete-course/"
+        # Bad kit rows must roll back all course edits.
+        result = self.client.patch(url, {"title": "Should roll back", "component_items": '[{"product_id": 999999, "quantity": 1}]'}, format="multipart")
+        self.assertEqual(result.status_code, 400)
+        course = Formation.objects.get(slug="complete-course")
+        self.assertEqual(course.title, "Complete course")
+        self.assertEqual(course.components.get().quantity, 2)
+        result = self.client.patch(url, {"title": "Renamed"}, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(len(result.data["components"]), 1)
+        result = self.client.patch(url, {"teacher": "", "category_ids": "[]", "tag_ids": "[]", "component_items": "[]"}, format="multipart")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertIsNone(result.data["teacher"])
+        for field in ("categories", "tags", "components"):
+            self.assertEqual(result.data[field], [])
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.post("/courses/api/catalog/", payload, format="multipart").status_code, 403)

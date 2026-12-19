@@ -1,6 +1,6 @@
 # Learn Me app audit
 
-Snapshot: 17 December 2026. Scope: Django project, all React frontends, APIs,
+Updated: 19 December 2026 (original audit: 17 December). Scope: Django project, all React frontends, APIs,
 tests, seed command and docker setup. This is a working document: **Finished**
 means implemented and verified in this run, **Missing** means not present, and
 **Improve** means it works but has a known gap.
@@ -10,8 +10,8 @@ means implemented and verified in this run, **Missing** means not present, and
 The core product is functional end to end — public courses/store/articles
 browsing, shareable product/program/course/wishlist pages, unified sign-up and
 sign-in, staff workspaces for stock/store/courses/management, and a demo seed
-that now covers every app. The main remaining work is cleanup (legacy apps,
-duplicate URL namespace), consistency (site-wide sign-in modal, branding links,
+that now covers every app. The main remaining work is cleanup (legacy apps),
+consistency (site-wide sign-in modal, branding links,
 bilingual data) and workflow depth (notifications, checkout from shared lists,
 per-course application states).
 
@@ -59,6 +59,11 @@ per-course application states).
   optional postal code; guardian phone required for minors.
 - `AccountDetails` stores shared contact data and `/api/account/` exposes it to
   the frontends (`index/models.py`, `index/account.py`).
+- Account opens `/account/`: one profile for learning/progress, application states,
+  interested courses/programs, certificates, orders/invoices and wishlists.
+  Consumer-only accounts have empty learning; profile reads are owner-filtered.
+- Password change, login return to profile, desktop/mobile, dark mode and EN/FR/AR
+  profile navigation have been browser-verified.
 
 ### Courses and programs
 
@@ -70,6 +75,10 @@ per-course application states).
 - Program application covers every course in the program through
   `Enrollment.courses`; the apply modal lists them all.
 - Course detail page uses plain-text descriptions, so no raw `<p>` tags appear.
+- Parallel season groups, shared/group-specific classes, attendance/progress,
+  next class, completion and certificates with online/PDF QR verification are implemented.
+- Orders/quotations use separate tabs. Quotations display dynamic Valid/Invalid
+  based on saved catalogue selling prices, with online/PDF QR links.
 
 ### Data, tests and deployment
 
@@ -77,13 +86,19 @@ per-course application states).
   account details, articles (published/draft/scheduled/Arabic), stock products
   (summary, low/out-of-stock, price history, audited movements), store
   customers/wishlists/carts/sales/payments/deliveries/proformas, courses and
-  programs (interests, modes, drafts, 8 seasons, 17 enrollments, sessions and
-  attendance), and management tasks/reminders.
+   programs (interests, modes, drafts, 8 seasons, 16 enrollments on a fresh seed,
+   parallel groups, shared/practical sessions, attendance and 2 certificates),
+   combined/consumer/empty profiles, every delivery status and a second staff account.
+- New quote scenarios cover unchanged prices, one changed line and an approved
+  discount. `DEMO-PRICE-CHECK` can be restored from 1,100 to 1,000 DZD to regain validity.
+- Seven seed regression tests pass, covering repeated-run stock/password/token
+  preservation, cleanup, profile scenarios, group progress and price validity.
 - `--reset` and `--clear` only remove demo-owned records. A reset ordering bug
   in product-category cleanup and a stale `/api/account/` guest assertion were
   fixed.
-- Full suite: **71 tests, all passing** (`docker compose exec -T web python
-  manage.py test`). `makemigrations --check --dry-run` is clean.
+- Historical full-suite result on 17 December: **71 tests passing**.
+  Subsequent profile/course/store checks and seed checks are described in the
+  current [demo walkthrough](DEMO_DATA.md); that old count is not a current test total.
 - After frontend changes the web image is rebuilt and the container recreated;
   stale Docker static assets were ruled out as a cause of old UI.
 
@@ -100,9 +115,9 @@ per-course application states).
   not tracked separately.
 - **No demo images.** Products, courses, programs and articles rely on
   placeholders because seed records carry no uploaded files.
-- **No end-to-end browser test suite.** Checks so far are manual; automated
-  coverage is Django API/model tests only. `management/tests.py` has only one
-  integration test, and `FrontEnd/*/src` has no frontend test runner.
+- **No committed end-to-end browser test suite.** Ad hoc Playwright checks cover
+  profiles, learning, certificates and store documents; reproducible repository
+  coverage remains Django API/model tests. `FrontEnd/*/src` has no frontend test runner.
 - **Self-paced courses are not offered.** The unused `FrontEnd/courses/` stub
   explicitly says "Self-paced courses are not available yet"; only instructor-led
   courses/programs are real.
@@ -118,24 +133,22 @@ per-course application states).
    old alias for the "Learn a practical skill" card. Point it to `/courses/`.
 3. **Remove the legacy `courses` app.** `courses/` and `FrontEnd/courses/` are
    unused (empty model/admin, one template that duplicates the courses page).
-   Removing them also removes one source of the duplicate `formations` URL
-   namespace warning.
-4. **Fix `urls.W005`.** The `formations` namespace is registered twice for
-   `/courses/` and `/formations/`. The warning is harmless today because URLs
-   are used by path, but it should be silenced with distinct namespaces.
+    Their URLs now route to the real formations app.
+4. **Resolved: `urls.W005`.** `/courses/` uses `formations`, while the legacy
+   `/formations/` alias uses `formations-legacy`.
 5. **Bilingual depth.** Product seed rows have empty `name_ar`; the UI offers
    FR but seeded content is mainly EN with one AR article. Add Arabic names and
    French strings if the language selector is meant to be fully usable.
 6. **Stock history consistency.** `--reset` can keep a demo product that a real
-   record references; quantities are normalised and opening-stock movements are
-   backfilled, but historical movements are illustrative rather than a perfect
-   ledger replay.
+   record references. Normal seeding now preserves quantities and returns stock
+   for returned demo sales. Older seeded databases can retain historical
+   inconsistencies; reset the disposable demo set for the fresh baseline.
 7. **Long text fields.** Formation/program descriptions are plain text by
    design; if rich text is needed, sanitize HTML on write and render it safely
    instead of pasting raw markup.
-8. **Accessibility/visual pass on empty states.** Seed covers populated views;
-   the "no products / no articles / no programs" states still deserve a
-   screenshot review.
+8. **Catalogue empty states.** `demo_new` now covers empty profile activity, and
+   `demo_customer_1` covers empty learning. Entirely empty public catalogues still
+   require a database without catalogue records.
 9. **Admin hub hides errors.** `StoreApp/urls.py:33-50` wraps every counter in a
    bare `except Exception` and shows `0`. Log the exception (or show a warning)
    so a broken query is not mistaken for "nothing pending".
@@ -169,6 +182,9 @@ screens, `demo_customer_1` / `demo12345` for customer screens, and
 `docker compose exec web python manage.py seed_demo_data --reset` for a clean,
 predictable set.
 
+The current detailed walkthrough and complete account list are in
+[DEMO_DATA.md](DEMO_DATA.md). Start with `demo_student_1` at `/account/`.
+
 1. **Public browsing**
    - `/` → home cards; confirm the courses card still points to the alias
      (known improvement item).
@@ -181,9 +197,9 @@ predictable set.
      seasons, interest button.
    - `/articles/` → published articles only; no courses callout on detail.
 2. **Store public pages**
-   - `/store/` → 9 available products (the out-of-stock one is hidden by the
+    - `/store/` → 10 available products on a fresh seed (the out-of-stock one is hidden by the
      "available only" filter), summaries on cards, low-stock badge.
-   - `/store/product/1/` → summary + full description, reference, stock, share
+    - Product URL printed by the seed → summary + full description, reference, stock, share
      button. Click "Sign in" → `demo_customer_1` → stays on the product page.
    - Open the guest wishlist URL printed by the seed command → 2 products,
      3 items, subtotal; click a product name → product page; click "Sign in"
@@ -192,14 +208,14 @@ predictable set.
    - `/store/` while signed in → cart (3 items), wishlists, orders, account.
    - `/api/account/` → roles and address/guardian fields for the signed-in user.
 4. **Staff workspaces**
-   - `/stock/` → blocks, sub-blocks, categories, 10 products, 16 stock
+    - `/stock/` → blocks, sub-blocks, categories, 11 products, audited stock
      movements, price history; open create/edit modal and check dark-mode
      image upload and footer buttons.
    - `/store/?workspace=1` → sales, payments, deliveries, proformas, customers,
      carts and wishlists across the seeded status matrix.
-   - `/courses/?workspace=1` → programs, courses, teachers, seasons, 17
+    - `/courses/?workspace=1` → programs, courses, teachers, seasons/groups, 16
      enrollments, payments, class sessions and attendance.
-   - `/management/` → 7 tasks (overdue/group/completed) and 4 reminders.
+    - `/management/` → 8 tasks (overdue/group/completed/private) and 5 reminders.
    - `/admin/` → dashboard counts; `/admin/django/` → users, groups, models.
 5. **API smoke check**
    - Public: `/api/account/`, `/courses/api/programs/`, `/courses/api/catalog/`,

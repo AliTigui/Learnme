@@ -153,15 +153,30 @@ def _replace_formation_components(formation, rows):
 
 
 
+class RelatedListField(serializers.ListField):
+    """Accept normal ID lists or JSON arrays in image-upload forms, including []."""
+
+    def get_value(self, dictionary):
+        value = dictionary.get(self.field_name)
+        if isinstance(value, str) and value.startswith("["):
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError:
+                raise serializers.ValidationError("Enter a valid list of IDs.")
+        return super().get_value(dictionary)
+
+
 class FormationSerializer(serializers.ModelSerializer):
+    components = FormationComponentSerializer(many=True, read_only=True)
+    component_items = ComponentItemsField(write_only=True, required=False)
     teacher_name = serializers.CharField(source="teacher.name", read_only=True, default="")
     categories = CategorySerializer(many=True, read_only=True)
-    category_ids = serializers.PrimaryKeyRelatedField(
-        source="_categories", many=True, queryset=Category.objects.all(), write_only=True, required=False
+    category_ids = RelatedListField(
+        source="_categories", child=serializers.PrimaryKeyRelatedField(queryset=Category.objects.all()), write_only=True, required=False
     )
     tags = TagSerializer(many=True, read_only=True)
-    tag_ids = serializers.PrimaryKeyRelatedField(
-        source="_tags", many=True, queryset=Tag.objects.all(), write_only=True, required=False
+    tag_ids = RelatedListField(
+        source="_tags", child=serializers.PrimaryKeyRelatedField(queryset=Tag.objects.all()), write_only=True, required=False
     )
     programs = serializers.SerializerMethodField()
     required_products = serializers.SerializerMethodField()
@@ -173,6 +188,7 @@ class FormationSerializer(serializers.ModelSerializer):
         model = Formation
         fields = [
             "teacher", "teacher_name",
+            "components", "component_items",
             "id", "title", "title_ar", "slug", "short_description", "short_description_ar",
             "description", "description_ar", "image", "video_url",
             "categories", "category_ids", "tags", "tag_ids", "programs", "required_products", "required_product_ids",
@@ -207,6 +223,7 @@ class FormationSerializer(serializers.ModelSerializer):
         ]
 
     def create(self, validated_data):
+        components = validated_data.pop("component_items", None)
         categories = validated_data.pop("_categories", [])
         tags = validated_data.pop("_tags", [])
         required_products = validated_data.pop("_required_products", [])
@@ -215,9 +232,11 @@ class FormationSerializer(serializers.ModelSerializer):
             formation.categories.set(categories)
             formation.tags.set(tags)
             formation.required_products.set(required_products)
+            _replace_formation_components(formation, components)
         return formation
 
     def update(self, instance, validated_data):
+        components = validated_data.pop("component_items", None)
         categories = validated_data.pop("_categories", None)
         tags = validated_data.pop("_tags", None)
         required_products = validated_data.pop("_required_products", None)
@@ -231,6 +250,7 @@ class FormationSerializer(serializers.ModelSerializer):
                 instance.tags.set(tags)
             if required_products is not None:
                 instance.required_products.set(required_products)
+            _replace_formation_components(instance, components)
         return instance
 
 class ProgramFormationSummarySerializer(serializers.ModelSerializer):
@@ -244,19 +264,6 @@ class ProgramFormationSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = ProgramFormation
         fields = ["id", "title", "title_ar", "slug", "duration_hours", "position"]
-
-
-class RelatedListField(serializers.ListField):
-    """Accept normal ID lists or JSON arrays in image-upload forms, including []."""
-
-    def get_value(self, dictionary):
-        value = dictionary.get(self.field_name)
-        if isinstance(value, str) and value.startswith("["):
-            try:
-                return json.loads(value)
-            except json.JSONDecodeError:
-                raise serializers.ValidationError("Enter a valid list of IDs.")
-        return super().get_value(dictionary)
 
 
 class ProgramSerializer(serializers.ModelSerializer):
@@ -373,14 +380,29 @@ class StudentProfileSerializer(serializers.ModelSerializer):
     first_name = serializers.CharField(source="user.first_name", read_only=True)
     last_name = serializers.CharField(source="user.last_name", read_only=True)
     full_name = serializers.SerializerMethodField()
+    interests = serializers.SerializerMethodField()
 
     class Meta:
         model = StudentProfile
-        fields = ["id", "username", "email", "first_name", "last_name", "full_name", "phone_number", "created_at"]
+        fields = ["id", "username", "email", "first_name", "last_name", "full_name", "phone_number", "created_at", "interests"]
         read_only_fields = fields
 
     def get_full_name(self, obj):
         return obj.user.get_full_name() or obj.user.username
+
+    def get_interests(self, obj):
+        rows = obj.wishlist_entries.select_related("formation", "program").all()
+        return [{
+            "id": row.id,
+            "formation": row.formation_id,
+            "formation_title": row.formation.title if row.formation_id else "",
+            "formation_title_ar": row.formation.title_ar if row.formation_id else "",
+            "formation_slug": row.formation.slug if row.formation_id else "",
+            "program": row.program_id,
+            "program_title": row.program.title if row.program_id else "",
+            "program_title_ar": row.program.title_ar if row.program_id else "",
+            "program_slug": row.program.slug if row.program_id else "",
+        } for row in rows]
 
 
 class StudentProfileUpdateSerializer(serializers.ModelSerializer):
@@ -428,10 +450,16 @@ class WishlistEntrySerializer(serializers.ModelSerializer):
 class SeasonGroupSerializer(serializers.ModelSerializer):
     enrolled_count = serializers.IntegerField(read_only=True)
     remaining_places = serializers.IntegerField(read_only=True)
+    teacher_name = serializers.CharField(source="teacher.name", read_only=True, default="")
 
     class Meta:
         model = SeasonGroup
-        fields = ["id", "season", "name", "name_ar", "capacity", "status", "enrolled_count", "remaining_places"]
+        fields = [
+            "id", "season", "name", "name_ar", "capacity", "status",
+            "teacher", "teacher_name",
+            "study_weekday", "study_starts_at", "study_ends_at",
+            "enrolled_count", "remaining_places",
+        ]
 
     def validate(self, attrs):
         if self.instance:
@@ -441,10 +469,24 @@ class SeasonGroupSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"capacity": "Capacity cannot be below the current number of students."})
             if attrs.get("status") == "COMPLETED" and self.instance.class_sessions.filter(is_completed=False).exists():
                 raise serializers.ValidationError({"status": "Complete the group's classes first."})
+        weekday = attrs.get("study_weekday", self.instance.study_weekday if self.instance else None)
+        starts = attrs.get("study_starts_at", self.instance.study_starts_at if self.instance else None)
+        ends = attrs.get("study_ends_at", self.instance.study_ends_at if self.instance else None)
+        any_set = any(v is not None and v != "" for v in (weekday, starts, ends))
+        all_set = all(v is not None and v != "" for v in (weekday, starts, ends))
+        if any_set and not all_set:
+            raise serializers.ValidationError("Set study day, start time, and end time together.")
+        if starts and ends and ends <= starts:
+            raise serializers.ValidationError({"study_ends_at": "End time must be later than start time."})
         return attrs
 
 
 class SeasonSerializer(serializers.ModelSerializer):
+    initial_group_name = serializers.CharField(max_length=120, write_only=True, required=False)
+    initial_group_name_ar = serializers.CharField(max_length=120, write_only=True, required=False, allow_blank=True)
+    schedule_weekday = serializers.IntegerField(write_only=True, required=False, min_value=0, max_value=6)
+    schedule_starts_at = serializers.TimeField(write_only=True, required=False)
+    schedule_ends_at = serializers.TimeField(write_only=True, required=False)
     groups = SeasonGroupSerializer(many=True, read_only=True)
     target_title = serializers.CharField(read_only=True)
     target_title_ar = serializers.CharField(read_only=True)
@@ -461,7 +503,8 @@ class SeasonSerializer(serializers.ModelSerializer):
             "id", "name", "name_ar", "formation", "program", "target_title", "target_title_ar", "starts_on", "ends_on",
             "capacity", "price_override", "effective_price", "effective_entrance_fee", "status", "confirmed_count",
             "remaining_places", "is_under_capacity", "force_started", "started_at", "started_by_name",
-            "created_at", "updated_at", "groups",
+            "created_at", "updated_at", "groups", "initial_group_name", "initial_group_name_ar",
+            "schedule_weekday", "schedule_starts_at", "schedule_ends_at",
         ]
         read_only_fields = [
             "id", "force_started", "started_at", "started_by_name", "created_at", "updated_at",
@@ -479,6 +522,12 @@ class SeasonSerializer(serializers.ModelSerializer):
         if starts_on and ends_on and ends_on < starts_on:
             raise serializers.ValidationError({"ends_on": "End date cannot be before start date."})
         if self.instance:
+            if "initial_group_name" in attrs or "initial_group_name_ar" in attrs:
+                raise serializers.ValidationError("Edit existing groups in Season groups.")
+            if any(k in attrs for k in ("schedule_weekday", "schedule_starts_at", "schedule_ends_at")):
+                raise serializers.ValidationError("Use the group schedule action to generate or update class sessions.")
+            if attrs.get("capacity", self.instance.capacity) < self.instance.confirmed_count:
+                raise serializers.ValidationError({"capacity": "Capacity cannot be below the current number of confirmed students."})
             if self.instance.class_sessions.filter(Q(date__lt=starts_on) | Q(date__gt=ends_on)).exists():
                 raise serializers.ValidationError("The season dates must include every scheduled class.")
             if (formation != self.instance.formation or program != self.instance.program) and self.instance.enrollments.exists():
@@ -487,8 +536,19 @@ class SeasonSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
+        name = validated_data.pop("initial_group_name", "Group 1")
+        name_ar = validated_data.pop("initial_group_name_ar", "")
+        schedule_weekday = validated_data.pop("schedule_weekday", None)
+        schedule_starts_at = validated_data.pop("schedule_starts_at", None)
+        schedule_ends_at = validated_data.pop("schedule_ends_at", None)
         season = super().create(validated_data)
-        SeasonGroup.objects.create(season=season, name="Group 1", capacity=season.capacity)
+        group = SeasonGroup.objects.create(
+            season=season, name=name, name_ar=name_ar, capacity=season.capacity,
+            study_weekday=schedule_weekday, study_starts_at=schedule_starts_at, study_ends_at=schedule_ends_at,
+        )
+        if schedule_weekday is not None or schedule_starts_at is not None or schedule_ends_at is not None:
+            from .learning import generate_group_schedule
+            generate_group_schedule(group, weekday=schedule_weekday, starts_at=schedule_starts_at, ends_at=schedule_ends_at)
         return season
 
 
@@ -503,10 +563,9 @@ def public_seasons(queryset):
 
 class FormationDetailSerializer(FormationSerializer):
     seasons = serializers.SerializerMethodField()
-    components = FormationComponentSerializer(many=True, read_only=True)
 
     class Meta(FormationSerializer.Meta):
-        fields = FormationSerializer.Meta.fields + ["seasons", "components"]
+        fields = FormationSerializer.Meta.fields + ["seasons"]
 
     def get_seasons(self, obj):
         return SeasonSerializer(public_seasons(obj.seasons.all()), many=True).data
@@ -660,14 +719,15 @@ class PaymentSerializer(serializers.ModelSerializer):
 class ClassSessionSerializer(serializers.ModelSerializer):
     group_name = serializers.CharField(source="group.name", read_only=True, default="All groups")
     teacher_name = serializers.CharField(source="teacher.name", read_only=True, default="")
+    substitute_teacher_name = serializers.CharField(source="substitute_teacher.name", read_only=True, default="")
     target_title = serializers.CharField(source="season.target_title", read_only=True)
     season_name = serializers.CharField(source="season.name", read_only=True)
     season_name_ar = serializers.CharField(source="season.name_ar", read_only=True)
 
     class Meta:
         model = ClassSession
-        fields = ["id", "season", "group", "group_name", "season_name", "season_name_ar", "session_number", "date", "starts_at", "ends_at", "topic", "notes", "created_at", "teacher", "teacher_name", "hours", "is_completed", "target_title", "updated_at", "updated_by"]
-        read_only_fields = ["id", "created_at", "season_name", "season_name_ar", "updated_at", "updated_by"]
+        fields = ["id", "season", "group", "group_name", "season_name", "season_name_ar", "session_number", "date", "starts_at", "ends_at", "topic", "notes", "created_at", "teacher", "teacher_name", "substitute_teacher", "substitute_teacher_name", "hours", "is_completed", "target_title", "updated_at", "updated_by"]
+        read_only_fields = ["id", "created_at", "season_name", "season_name_ar", "updated_at", "updated_by", "teacher_name", "substitute_teacher_name"]
         validators = []
 
     def validate(self, attrs):

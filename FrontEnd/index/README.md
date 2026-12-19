@@ -1,6 +1,13 @@
-# Learn Me Public Landing Page — React + Vite
+# Learn Me Home and Account Profile — React + Vite
 
 The public Learn Me home page connects visitors to the electronics store, formations, courses, articles, and the internal staff workspaces. Each section links to the Django app's existing URL.
+
+`/account/` renders `Profile.tsx`: overview, learning/progress, applications,
+interested courses, orders and wishlists. Data comes from `/api/account/profile/`.
+Course certificates and invoices have online and PDF links. Section selection
+persists in `?section=…`, browser Back is supported, and returning focus refreshes
+the data. Guest sign-in returns to the profile; store-only users see empty learning.
+Use the accounts in [Demo data](../../docs/DEMO_DATA.md) for manual checks.
 
 ## Requirements
 
