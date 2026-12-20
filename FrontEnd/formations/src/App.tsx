@@ -1257,13 +1257,6 @@ function SeasonDetail(props: {
       <div className="panel-heading" style={{ marginTop: 12 }}><div><h3>Attendance</h3></div></div>
       {selectedRecords.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Course/season</th><th>Status</th></tr></thead><tbody>{selectedRecords.map((record) => { const session = props.sessions.find((x) => x.id === record.session); const enrollment = selectedApplications.find((x) => x.id === record.enrollment); return <tr key={record.id}><td>Session {record.session_number}{session ? <small className="table-sub">{dateLabel(session.date)}{session.substitute_teacher_name ? ` · Substitute: ${session.substitute_teacher_name}` : ""}</small> : null}</td><td>{localized(enrollment, "target_title") || session?.season_name || "—"}</td><td><span className={`status-badge ${statusClass(record.status)}`}>{STATUS_LABELS[record.status]}</span></td></tr>; })}</tbody></table></div> : <p className="muted">No attendance marked.</p>}
     </section> : <>
-      <div className="stats-grid">
-        <div className="stat-card"><span className="stat-icon"><Users size={20} /></span><b>{groups.length}</b><small>Groups</small></div>
-        <div className="stat-card"><span className="stat-icon"><BookOpen size={20} /></span><b>{seasonEnrollments.length}</b><small>Students in season</small></div>
-        <div className="stat-card"><span className="stat-icon"><CheckCircle2 size={20} /></span><b>{season.confirmed_count}/{season.capacity}</b><small>Confirmed / capacity</small></div>
-        <div className="stat-card"><span className="stat-icon"><Clock3 size={20} /></span><b>{Number(season.planned_hours || 0) || 0}</b><small>Planned hours</small></div>
-      </div>
-
       <section className="panel lm-record-form season-groups">
         <div className="panel-heading"><div><h3>Groups</h3><p>This season must always have at least one group. Manage each group's teacher, study time, and students.</p></div><button className="btn btn-primary" onClick={() => setEditingGroup("new")}><Plus size={15} /> Add group</button></div>
         <div className="season-group-list">
@@ -1649,7 +1642,7 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
   const groups = selectedSeason?.groups || [];
   const seasonSessions = props.sessions.filter((session) => String(session.season) === seasonValue && (groupFilter === "all" || String(session.group || "") === groupFilter));
   const selectedSession = seasonSessions.find((session) => String(session.id) === props.attendanceSessionId) || props.sessions.find((session) => String(session.id) === props.attendanceSessionId && String(session.season) === seasonValue);
-  const roster = props.enrollments.filter((item) => String(item.season) === seasonValue && (!selectedSession?.group || item.group === selectedSession.group) && ["ENTRANCE_PAID", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "LEFT"].includes(item.status));
+  const roster = props.enrollments.filter((item) => String(item.season) === seasonValue && (!selectedSession?.group || item.group === selectedSession.group) && ["SELECTED", "PAYMENT_PENDING", "ENTRANCE_PAID", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "LEFT"].includes(item.status));
   const record = (enrollmentId: number) => props.attendance.find((item) => item.session === selectedSession?.id && item.enrollment === enrollmentId);
   const latestPaymentFor = (enrollmentId: number) => props.payments.filter((p) => (p.enrollment_summary?.id || p.enrollment_id) === enrollmentId).sort((a,b) => String(b.received_at).localeCompare(String(a.received_at)))[0];
   const mark = (enrollment: Enrollment, status: Attendance["status"]) => {
@@ -1696,7 +1689,7 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
       {classTab === "details" && <SessionTeachingForm key={`${selectedSession.id}-${selectedSession.hours}-${selectedSession.teacher}-${selectedSession.is_completed}-${selectedSession.date}-${selectedSession.starts_at}-${selectedSession.ends_at}-${selectedSession.substitute_teacher}`} session={selectedSession} runMutation={props.runMutation} />}
 
       {classTab === "students" && <div className="panel attendance-panel">
-        <div className="panel-heading"><div><h3>Group members</h3><p>Mark who came and record payment for this class. Remaining balance updates after saving.</p></div></div>
+        <div className="panel-heading"><div><h3>Group members</h3><p>Mark attendance and record payment for payable students. Past and future classes both work; the payment updates the student's enrollment balance.</p></div></div>
         {roster.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Attendance (came?)</th><th>Paid / Due</th><th>Payment for this class</th><th>Receipt</th></tr></thead><tbody>
           {roster.map((enrollment) => {
             const rec = record(enrollment.id);
@@ -1714,8 +1707,16 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
                 <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>Paid {money(enrollment.amount_paid)} · due {money(enrollment.balance_due)}</div>
               </td>
               <td>
-                {canRecordPayment(enrollment) ? <button className="btn btn-primary btn-small" onClick={() => setPaying(enrollment)}>{due ? "Set payment" : "Paid"}</button> : <span className="muted">—</span>}
-                <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>{due ? `Remaining ${money(enrollment.balance_due)}` : "Fully paid"}</div>
+                {canRecordPayment(enrollment) ? <>
+                  <button className="btn btn-primary btn-small" title="Record a payment toward this enrollment. The class is noted in the payment." onClick={() => setPaying(enrollment)}>Set payment</button>
+                  <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>Remaining {money(enrollment.balance_due)}</div>
+                </> : due ? <>
+                  <span className="status-badge draft">Payment locked</span>
+                  <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>{STATUS_LABELS[enrollment.status]} · change status in Applications</div>
+                </> : <>
+                  <span className="status-badge completed">Fully paid</span>
+                  <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>No balance left</div>
+                </>}
               </td>
               <td>{lastPayment?.proforma_url ? <button className="outline-btn" onClick={() => window.open(lastPayment.proforma_url, "_blank", "noopener")}>Print</button> : <span className="muted">—</span>}</td>
             </tr>;
