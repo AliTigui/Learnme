@@ -127,6 +127,9 @@ export const api = {
     }
     return items;
   },
+  getAbsolute<T>(path: string): Promise<T> {
+    return request<T>(path);
+  },
   postAbsolute<T>(path: string, body: unknown): Promise<T> {
     const isForm = body instanceof FormData;
     return request<T>(path, {
@@ -134,6 +137,17 @@ export const api = {
       body: isForm ? body : JSON.stringify(body),
       headers: isForm ? undefined : { "Content-Type": "application/json" },
     });
+  },
+  patchAbsolute<T>(path: string, body: unknown): Promise<T> {
+    const isForm = body instanceof FormData;
+    return request<T>(path, {
+      method: "PATCH",
+      body: isForm ? body : JSON.stringify(body),
+      headers: isForm ? undefined : { "Content-Type": "application/json" },
+    });
+  },
+  deleteAbsolute(path: string): Promise<void> {
+    return request<void>(path, { method: "DELETE" });
   },
   post<T>(path: string, body: unknown): Promise<T> {
     const isForm = body instanceof FormData;

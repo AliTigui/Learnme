@@ -154,6 +154,7 @@ export interface Season {
   starts_on: string;
   ends_on: string;
   capacity: number;
+  planned_hours?: string | number;
   price_override: string | null;
   effective_price: string;
   effective_entrance_fee: string;
@@ -247,7 +248,10 @@ export interface Payment {
     id: number;
     student: string;
     season: string;
+    season_ar?: string;
     target?: string;
+    target_ar?: string;
+    kind?: string;
   };
   amount: string;
   kind: "ENTRANCE_FEE" | "FULL" | "BALANCE" | "PAYMENT";
@@ -256,6 +260,7 @@ export interface Payment {
   note: string;
   received_at: string;
   received_by_name: string;
+  proforma_url?: string;
 }
 
 export interface ClassSession {

@@ -6,7 +6,7 @@ import {
   ChevronDown, ChevronRight, CircleHelp, Clock3, Cpu, Download, Filter, GraduationCap,
   Layers3, LayoutDashboard, Mail, Menu, Phone, Play, Plus, Search,
   Users, X, ClipboardCheck, BookMarked, CalendarCheck,
-  ChartNoAxesCombined, Edit3, Share2,
+  ChartNoAxesCombined, Edit3, Share2, Shield,
 } from "lucide-react";
 import { useI18n } from "./lib/i18n";
 import { SiteHeader, SiteFooter } from "../../shared/SiteChrome";
@@ -43,7 +43,7 @@ function viewFromLocation(): View {
   const view = new URLSearchParams(window.location.search).get("view");
   return view === "programs" || view === "student" || view === "staff" ? view : "discover";
 }
-type StaffPage = "overview" | "applications" | "seasons" | "students" | "attendance" | "catalogue" | "programs" | "teachers";
+type StaffPage = "overview" | "applications" | "seasons" | "students" | "attendance" | "catalogue" | "programs" | "teachers" | "workers";
 type Toast = { kind: "success" | "error" | "info"; text: string };
 type Editor =
   | { kind: "formation"; item?: Formation }
@@ -1012,6 +1012,8 @@ function StaffShell(props: {
   onRefresh: () => void; onNotify: (kind: Toast["kind"], text: string) => void;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isSuperuser, setIsSuperuser] = useState(false);
+  useEffect(() => { void fetch("/api/account/", { credentials: "same-origin", headers: { Accept: "application/json" } }).then(r => r.json()).then(d => setIsSuperuser(!!d?.is_superuser)).catch(() => undefined); }, []);
   const nav: Array<[StaffPage, string, typeof LayoutDashboard]> = [
     ["overview", "Overview", LayoutDashboard],
     ["catalogue", "Courses", BookOpen],
@@ -1019,10 +1021,11 @@ function StaffShell(props: {
     ["seasons", "Seasons", CalendarDays],
     ["students", "Students", Users],
     ["applications", "Applications", ClipboardCheck],
-    ["attendance", "Attendance", CalendarCheck],
+    ["attendance", "Classes", CalendarCheck],
     ["teachers", "Teachers & hours", Users],
+    ...(isSuperuser ? [["workers", "Workers", Shield] as [StaffPage, string, typeof LayoutDashboard]] : []),
   ];
-  const titles: Record<StaffPage, string> = { overview: "Overview", applications: "Applications", seasons: "Seasons", students: "Students", attendance: "Attendance", catalogue: "Courses", programs: "Programs", teachers: "Teachers & hours" };
+  const titles: Record<StaffPage, string> = { overview: "Overview", applications: "Applications", seasons: "Seasons", students: "Students", attendance: "Classes", catalogue: "Courses", programs: "Programs", teachers: "Teachers & hours", workers: "Workers" };
   const primary = () => {
     if (props.page === "catalogue") props.onEdit({ kind: "formation" });
     else if (props.page === "programs") props.onEdit({ kind: "program" });
@@ -1030,9 +1033,10 @@ function StaffShell(props: {
     else if (props.page === "students") props.onEdit({ kind: "student" });
     else if (props.page === "attendance") props.onEdit({ kind: "session" });
     else if (props.page === "applications") props.onEdit({ kind: "enrollment" });
+    else if (props.page === "workers") { window.dispatchEvent(new CustomEvent("lm:add-worker")); }
     else props.onEdit({ kind: "season" });
   };
-  const primaryLabel = props.page === "catalogue" ? "Add course" : props.page === "programs" ? "Add program" : props.page === "students" ? "Add student" : props.page === "attendance" ? "Add session" : props.page === "applications" ? "Add application" : "Create season";
+  const primaryLabel = props.page === "catalogue" ? "Add course" : props.page === "programs" ? "Add program" : props.page === "students" ? "Add student" : props.page === "attendance" ? "Add session" : props.page === "applications" ? "Add application" : props.page === "workers" ? "Add worker" : "Create season";
   return <div className="staff-layout">
     <aside className={`staff-sidebar ${sidebarOpen ? "show" : ""}`}>
       <button className="staff-brand" onClick={props.onExit}>← Back to courses</button>
@@ -1051,11 +1055,12 @@ function StaffShell(props: {
         {props.page === "overview" && <StaffOverview {...props} />}
         {props.page === "applications" && <ApplicationsPage {...props} />}
         {props.page === "seasons" && <SeasonsPage {...props} />}
-        {props.page === "students" && <StudentsPage {...props} />}
-        {props.page === "attendance" && <AttendancePage {...props} busy={props.busy} />}
+        {props.page === "students" && <StudentsPage {...props} payments={props.payments} />}
+        {props.page === "attendance" && <AttendancePage {...props} payments={props.payments} busy={props.busy} />}
         {props.page === "catalogue" && <CataloguePage {...props} />}
         {props.page === "programs" && <ProgramsPage {...props} />}
         {props.page === "teachers" && <Teachers />}
+        {props.page === "workers" && isSuperuser && <WorkersAdmin />}
         <div className="catalogue-bottom"><button className="text-btn" onClick={props.onRefresh}>Refresh workspace data</button></div>
       </main>
     </div>
@@ -1256,6 +1261,7 @@ function SeasonDetail(props: {
         <div className="stat-card"><span className="stat-icon"><Users size={20} /></span><b>{groups.length}</b><small>Groups</small></div>
         <div className="stat-card"><span className="stat-icon"><BookOpen size={20} /></span><b>{seasonEnrollments.length}</b><small>Students in season</small></div>
         <div className="stat-card"><span className="stat-icon"><CheckCircle2 size={20} /></span><b>{season.confirmed_count}/{season.capacity}</b><small>Confirmed / capacity</small></div>
+        <div className="stat-card"><span className="stat-icon"><Clock3 size={20} /></span><b>{Number(season.planned_hours || 0) || 0}</b><small>Planned hours</small></div>
       </div>
 
       <section className="panel lm-record-form season-groups">
@@ -1414,12 +1420,22 @@ function SeasonsPage(props: { seasons: Season[]; enrollments: Enrollment[]; stud
   </>;
 }
 
-function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollment[]; seasons: Season[]; programs: Program[]; formations: Formation[]; sessions: ClassSession[]; attendance: Attendance[]; onEdit: (editor: Editor) => void }) {
+function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollment[]; seasons: Season[]; programs: Program[]; formations: Formation[]; sessions: ClassSession[]; attendance: Attendance[]; payments: Payment[]; onEdit: (editor: Editor) => void }) {
   const [query, setQuery] = useState("");
   const [formationId, setFormationId] = useState("all");
   const [programId, setProgramId] = useState("all");
   const [stateFilter, setStateFilter] = useState("all");
   const [openId, setOpenId] = useState<number | null>(null);
+  const [studentTab, setStudentTab] = useState<"info"|"courses"|"payments"|"attendance">("info");
+  const [courseView, setCourseView] = useState<"applications"|"interested">("applications");
+  const [detailSeasonFilter, setDetailSeasonFilter] = useState("all");
+  const [detailCourseFilter, setDetailCourseFilter] = useState("all");
+  useEffect(() => {
+    setStudentTab("info");
+    setCourseView("applications");
+    setDetailSeasonFilter("all");
+    setDetailCourseFilter("all");
+  }, [openId]);
   const applicationsFor = (student: StudentProfile) => props.enrollments.filter((item) => item.student_id === student.id || (!item.student_id && item.student_name === student.full_name));
   const interestNames = (student: StudentProfile) => (student.interests || []).map((entry) => localized(entry, "program_title") || localized(entry, "formation_title")).filter(Boolean);
   const rows = props.students.filter((student) => {
@@ -1452,22 +1468,77 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
   ]);
 
   if (selected) {
-    const cancelled = selectedApplications.filter(isCancelledEnrollment);
-    const finished = selectedApplications.filter((item) => item.status === "COMPLETED");
     const enrollmentIds = new Set(selectedApplications.map((item) => item.id));
     const records = props.attendance.filter((record) => enrollmentIds.has(record.enrollment));
-    const presentCount = records.filter((r) => r.status === "PRESENT" || r.status === "LATE").length;
+    const paymentRows = props.payments.filter((p) => enrollmentIds.has(p.enrollment_summary?.id || p.enrollment_id || 0));
+    const tabs: Array<["info"|"courses"|"payments"|"attendance", string, typeof Users]> = [
+      ["info", "Information", Users],
+      ["courses", "Courses", BookOpen],
+      ["payments", "Payments", CircleHelp],
+      ["attendance", "Attendance", CalendarCheck],
+    ];
+    const courseKeyFor = (item: Enrollment) => item.formation_id ? `f-${item.formation_id}` : item.program_id ? `p-${item.program_id}` : `t-${item.target_title}`;
+    const interestTitle = (entry: WishlistEntry) => localized(entry, "program_title") || localized(entry, "formation_title");
+    const interestKey = (entry: WishlistEntry) => entry.formation ? `f-${entry.formation}` : entry.program ? `p-${entry.program}` : `t-${interestTitle(entry)}`;
+    const interestMatches = (entry: WishlistEntry) => selectedApplications.filter((item) => {
+      if (entry.formation && (item.formation_id === entry.formation || item.courses?.some((course) => course.id === entry.formation))) return true;
+      if (entry.program && (item.program_id === entry.program || item.courses?.some((course) => course.id === entry.program))) return true;
+      const title = interestTitle(entry);
+      return Boolean(title && title === localized(item, "target_title"));
+    });
+    const interestState = (entry: WishlistEntry) => {
+      const matches = interestMatches(entry);
+      const taking = matches.find((item) => ["CONFIRMED", "ENTRANCE_PAID", "PAYMENT_PENDING", "IN_PROGRESS"].includes(item.status) && !isCancelledEnrollment(item));
+      if (taking) return { matches, application: taking, label: "Taking course", badge: "published" };
+      const applied = matches.find((item) => ["APPLIED", "CONTACTED", "SELECTED"].includes(item.status) && !isCancelledEnrollment(item));
+      if (applied) return { matches, application: applied, label: "Applied", badge: "draft" };
+      const finished = matches.find((item) => item.status === "COMPLETED");
+      if (finished) return { matches, application: finished, label: "Finished", badge: "completed" };
+      const cancelled = matches.find((item) => isCancelledEnrollment(item));
+      if (cancelled) return { matches, application: cancelled, label: "Cancelled", badge: "cancelled" };
+      return { matches, application: null as Enrollment | null, label: "Not applied", badge: "draft" };
+    };
+    const seasonOptions = Array.from(new Map(selectedApplications.filter((item) => item.season).map((item) => [String(item.season), localized(item, "season_name")])).entries())
+      .map(([value, label]) => ({ value, label }));
+    const courseMap = new Map<string, string>();
+    selectedApplications.forEach((item) => courseMap.set(courseKeyFor(item), localized(item, "target_title")));
+    selectedInterests.forEach((entry) => courseMap.set(interestKey(entry), interestTitle(entry)));
+    const courseOptions = Array.from(courseMap.entries()).filter(([, label]) => Boolean(label)).map(([value, label]) => ({ value, label }));
+    const matchesDetailFilters = (item?: Enrollment | null) => {
+      if (!item) return false;
+      if (detailSeasonFilter !== "all" && String(item.season) !== detailSeasonFilter) return false;
+      if (detailCourseFilter !== "all" && courseKeyFor(item) !== detailCourseFilter) return false;
+      return true;
+    };
+    const filteredApplications = selectedApplications.filter(matchesDetailFilters);
+    const filteredPaymentRows = paymentRows.filter((p) => matchesDetailFilters(selectedApplications.find((item) => item.id === (p.enrollment_summary?.id || p.enrollment_id))));
+    const filteredRecords = records.filter((r) => matchesDetailFilters(selectedApplications.find((item) => item.id === r.enrollment)));
+    const filteredInterests = selectedInterests.filter((entry) => {
+      const state = interestState(entry);
+      if (detailSeasonFilter !== "all" && String(state.application?.season ?? "") !== detailSeasonFilter) return false;
+      if (detailCourseFilter !== "all" && ![interestKey(entry), ...state.matches.map(courseKeyFor)].includes(detailCourseFilter)) return false;
+      return true;
+    });
+    const classStats = (item: Enrollment) => {
+      const itemRecords = records.filter((r) => r.enrollment === item.id);
+      const itemSessions = props.sessions.filter((s) => s.season === item.season && (!item.group || s.group === item.group));
+      return {
+        attended: itemRecords.filter((r) => r.status === "PRESENT" || r.status === "LATE").length,
+        held: itemSessions.filter((s) => s.is_completed || itemRecords.some((r) => r.session === s.id)).length,
+        scheduled: itemSessions.length,
+      };
+    };
+    const filterControls = <div className="staff-toolbar" style={{ marginBottom: 12 }}>
+      <SelectMenu label="Filter student records by season" value={detailSeasonFilter} onChange={setDetailSeasonFilter} options={[{ value: "all", label: "All seasons" }, ...seasonOptions]} />
+      <SelectMenu label="Filter student records by course" value={detailCourseFilter} onChange={setDetailCourseFilter} options={[{ value: "all", label: "All courses" }, ...courseOptions]} />
+    </div>;
     return <>
-      <StaffPageHeading eyebrow="LEARNER DIRECTORY" title={selected.full_name} subtitle="Full student information, applications, interests, attendance and payment status." actions={<><button className="outline-btn" onClick={() => setOpenId(null)}>← Back to students</button><button className="outline-btn" onClick={() => props.onEdit({ kind: "student", item: selected })}>Edit profile</button></>} />
-      <div className="stats-grid">
-        <div className="stat-card"><span className="stat-icon"><BookOpen size={20} /></span><b>{selectedApplications.length}</b><small>Applications</small></div>
-        <div className="stat-card"><span className="stat-icon"><BookMarked size={20} /></span><b>{selectedInterests.length}</b><small>Interested courses</small></div>
-        <div className="stat-card"><span className="stat-icon"><CheckCircle2 size={20} /></span><b>{finished.length}</b><small>Finished courses</small></div>
-        <div className="stat-card"><span className="stat-icon"><X size={20} /></span><b>{cancelled.length}</b><small>Cancelled / left</small></div>
-        <div className="stat-card"><span className="stat-icon"><CalendarCheck size={20} /></span><b>{presentCount}/{records.length || 0}</b><small>Attendance (present)</small></div>
+      <StaffPageHeading eyebrow="LEARNER DIRECTORY" title={selected.full_name} subtitle="Student information, courses, applications, payments and attendance shown as separate views." actions={<><button className="outline-btn" onClick={() => setOpenId(null)}>← Back to students</button><button className="outline-btn" onClick={() => props.onEdit({ kind: "student", item: selected })}>Edit profile</button></>} />
+      <div className="season-filter-tabs" style={{ marginBottom: 14 }}>
+        {tabs.map(([key, label, Icon]) => <button key={key} className={studentTab === key ? "active" : ""} onClick={() => setStudentTab(key)}><Icon size={15} /> {label}</button>)}
       </div>
 
-      <section className="panel student-record">
+      {studentTab === "info" && <section className="panel student-record">
         <div className="panel-heading"><div><h3>Student information</h3><p>Contact and account details.</p></div></div>
         <div className="table-scroll"><table><tbody>
           <tr><th>Name</th><td>{selected.full_name}</td></tr>
@@ -1476,29 +1547,62 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
           <tr><th>Phone</th><td>{selected.phone_number}</td></tr>
           <tr><th>Joined</th><td>{dateLabel(selected.created_at.slice(0, 10))}</td></tr>
         </tbody></table></div>
-      </section>
+      </section>}
 
-      <section className="panel">
-        <div className="panel-heading"><div><h3>Interested courses</h3><p>Courses/programs this student marked as interested.</p></div></div>
-        {selectedInterests.length ? <div className="table-scroll"><table><thead><tr><th>COURSE / PROGRAM</th><th>TYPE</th></tr></thead><tbody>{selectedInterests.map((entry) => <tr key={entry.id}><td><b>{localized(entry, "program_title") || localized(entry, "formation_title") || "—"}</b></td><td>{entry.program ? "Program" : "Course"}</td></tr>)}</tbody></table></div> : <p className="muted">No interested courses.</p>}
-      </section>
+      {studentTab === "courses" && <>
+        <div className="season-filter-tabs" style={{ marginBottom: 12 }}>
+          <button className={courseView === "applications" ? "active" : ""} onClick={() => setCourseView("applications")}>Applications</button>
+          <button className={courseView === "interested" ? "active" : ""} onClick={() => setCourseView("interested")}>Interested courses</button>
+        </div>
+        {filterControls}
 
-      <section className="panel">
-        <div className="panel-heading"><div><h3>Applications & courses</h3><p>All applications, including finished and cancelled ones.</p></div></div>
-        {selectedApplications.length ? <div className="table-scroll"><table><thead><tr><th>FORMATION / PROGRAM</th><th>SEASON</th><th>STATUS</th><th>PAYMENT</th></tr></thead><tbody>{selectedApplications.map((item) => {
-          const season = props.seasons.find((entry) => entry.id === item.season);
-          return <tr key={item.id}><td><b>{localized(item, "target_title")}</b><small className="table-sub">{item.program_id ? "Program" : "Formation"}</small></td><td><b>{localized(item, "season_name")}</b><small className="table-sub">{season ? `${dateLabel(season.starts_on)} – ${dateLabel(season.ends_on)}` : ""}{item.season_status === "CANCELLED" ? " · Season cancelled" : ""}</small></td><td><span className={`status-badge ${statusClass(item.status)}`}>{STATUS_LABELS[item.status]}</span>{isCancelledEnrollment(item) && <span className="status-badge cancelled">Cancelled</span>}{item.status === "COMPLETED" && <span className="status-badge completed">Finished</span>}</td><td>{STATUS_LABELS[item.payment_status] || item.payment_status} · fee {money(item.entrance_fee_at_enrollment)} · {money(item.amount_paid)} paid · {money(item.balance_due)} due</td></tr>;
-        })}</tbody></table></div> : <p className="muted">This student has not applied yet.</p>}
-      </section>
+        {courseView === "interested" && <section className="panel">
+          <div className="panel-heading"><div><h3>Interested courses</h3><p>See whether each interest became an application, is being taken, finished, or was not applied to.</p></div></div>
+          {filteredInterests.length ? <div className="table-scroll"><table><thead><tr><th>COURSE / PROGRAM</th><th>APPLICATION</th><th>STATUS</th><th>ATTENDANCE</th></tr></thead><tbody>{filteredInterests.map((entry) => {
+            const state = interestState(entry);
+            const stats = state.application ? classStats(state.application) : null;
+            return <tr key={entry.id}>
+              <td><b>{interestTitle(entry) || "—"}</b><small className="table-sub">{entry.program ? "Program" : "Course"}</small></td>
+              <td>{state.application ? <><b>{localized(state.application, "season_name")}</b><small className="table-sub">{STATUS_LABELS[state.application.status]}</small></> : <span className="muted">—</span>}</td>
+              <td><span className={`status-badge ${state.badge}`}>{state.label}</span></td>
+              <td>{stats ? <><b>{stats.attended}/{stats.held}</b><small className="table-sub">classes · {stats.scheduled} scheduled</small></> : <span className="muted">Not started</span>}</td>
+            </tr>;
+          })}</tbody></table></div> : <p className="muted">No interested courses match these filters.</p>}
+        </section>}
 
-      <section className="panel">
+        {courseView === "applications" && <section className="panel">
+          <div className="panel-heading"><div><h3>Applications & progress</h3><p>Each applied course with its season, class attendance and payment progress.</p></div></div>
+          {filteredApplications.length ? <div className="table-scroll"><table><thead><tr><th>COURSE / PROGRAM</th><th>SEASON</th><th>ATTENDANCE</th><th>PAYMENT</th><th>STATUS</th></tr></thead><tbody>{filteredApplications.map((item) => {
+            const season = props.seasons.find((entry) => entry.id === item.season);
+            const stats = classStats(item);
+            return <tr key={item.id}>
+              <td><b>{localized(item, "target_title")}</b><small className="table-sub">{item.program_id ? "Program" : "Formation"}</small></td>
+              <td><b>{localized(item, "season_name")}</b><small className="table-sub">{season ? `${dateLabel(season.starts_on)} – ${dateLabel(season.ends_on)}` : ""}{item.season_status === "CANCELLED" ? " · Season cancelled" : ""}</small></td>
+              <td><b>{stats.attended}/{stats.held}</b><small className="table-sub">classes attended / held · {stats.scheduled} scheduled</small></td>
+              <td><b>{money(item.amount_paid)} / {money(item.price_at_enrollment)}</b><small className="table-sub">{STATUS_LABELS[item.payment_status] || item.payment_status} · {money(item.balance_due)} due</small></td>
+              <td><span className={`status-badge ${statusClass(item.status)}`}>{STATUS_LABELS[item.status]}</span>{isCancelledEnrollment(item) && <span className="status-badge cancelled"> Cancelled</span>}{item.status === "COMPLETED" && <span className="status-badge completed"> Finished</span>}</td>
+            </tr>;
+          })}</tbody></table></div> : <p className="muted">No applications match these filters.</p>}
+        </section>}
+      </>}
+
+      {studentTab === "payments" && <section className="panel">
+        <div className="panel-heading"><div><h3>Payments</h3><p>Payments recorded for this student's applications.</p></div></div>
+        {filterControls}
+        {filteredPaymentRows.length ? <div className="table-scroll"><table><thead><tr><th>DATE</th><th>COURSE / SEASON</th><th>TYPE</th><th>AMOUNT</th><th>RECEIPT</th></tr></thead><tbody>{filteredPaymentRows.map((p) => <tr key={p.id}><td>{dateLabel(String(p.received_at).slice(0, 10))}</td><td>{localized(p.enrollment_summary, "target") || "—"}<small className="table-sub">{p.enrollment_summary?.season || ""}</small></td><td>{p.kind}</td><td>{money(p.amount)}</td><td>{p.proforma_url ? <button className="outline-btn" onClick={() => window.open(p.proforma_url, "_blank", "noopener")}>Print</button> : <span className="muted">—</span>}</td></tr>)}</tbody></table></div> : <p className="muted">No payments match these filters.</p>}
+        <div className="panel-heading" style={{ marginTop: 14 }}><div><h3>Balance summary</h3></div></div>
+        <div className="table-scroll"><table><thead><tr><th>COURSE / SEASON</th><th>PRICE</th><th>PAID</th><th>DUE</th></tr></thead><tbody>{filteredApplications.map((item) => <tr key={item.id}><td>{localized(item, "target_title")} <small className="table-sub">{localized(item, "season_name")}</small></td><td>{money(item.price_at_enrollment)}</td><td>{money(item.amount_paid)}</td><td>{money(item.balance_due)}</td></tr>)}</tbody></table></div>
+      </section>}
+
+      {studentTab === "attendance" && <section className="panel">
         <div className="panel-heading"><div><h3>Attendance</h3><p>Attendance records across this student's courses/sessions.</p></div></div>
-        {records.length ? <div className="table-scroll"><table><thead><tr><th>SESSION</th><th>COURSE / SEASON</th><th>STATUS</th></tr></thead><tbody>{records.map((record) => {
+        {filterControls}
+        {filteredRecords.length ? <div className="table-scroll"><table><thead><tr><th>SESSION</th><th>COURSE / SEASON</th><th>STATUS</th></tr></thead><tbody>{filteredRecords.map((record) => {
           const session = props.sessions.find((item) => item.id === record.session);
           const enrollment = selectedApplications.find((item) => item.id === record.enrollment);
           return <tr key={record.id}><td><b>Session {record.session_number}</b><small className="table-sub">{session ? `${dateLabel(session.date)}${session.topic ? ` · ${session.topic}` : ""}${session.substitute_teacher_name ? ` · Substitute: ${session.substitute_teacher_name}` : ""}` : ""}</small></td><td>{localized(enrollment, "target_title") || session?.season_name || "—"}<small className="table-sub">{enrollment?.season_name || ""}{enrollment && isCancelledEnrollment(enrollment) ? " · Cancelled" : ""}</small></td><td><span className={`status-badge ${statusClass(record.status)}`}>{STATUS_LABELS[record.status]}</span></td></tr>;
-        })}</tbody></table></div> : <p className="muted">No attendance has been marked for this student.</p>}
-      </section>
+        })}</tbody></table></div> : <p className="muted">No attendance matches these filters.</p>}
+      </section>}
     </>;
   }
 
@@ -1532,15 +1636,22 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
   </>;
 }
 
-function AttendancePage(props: { seasons: Season[]; formations: Formation[]; programs: Program[]; sessions: ClassSession[]; enrollments: Enrollment[]; attendance: Attendance[]; attendanceSeasonId: string; setAttendanceSeasonId: (value: string) => void; attendanceSessionId: string; setAttendanceSessionId: (value: string) => void; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean>; busy: boolean }) {
+function AttendancePage(props: { seasons: Season[]; formations: Formation[]; programs: Program[]; sessions: ClassSession[]; enrollments: Enrollment[]; attendance: Attendance[]; payments: Payment[]; attendanceSeasonId: string; setAttendanceSeasonId: (value: string) => void; attendanceSessionId: string; setAttendanceSessionId: (value: string) => void; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean>; busy: boolean }) {
   const [formationId, setFormationId] = useState("all");
+  const [groupFilter, setGroupFilter] = useState("all");
+  const [addingClass, setAddingClass] = useState(false);
   const [paying, setPaying] = useState<Enrollment | null>(null);
-  const seasonChoices = props.seasons.filter((season) => ["STARTED", "COMPLETED"].includes(season.status) && seasonIncludesFormation(season, formationId, props.programs));
+  const [classTab, setClassTab] = useState<"details" | "students">("students");
+  useEffect(() => { setClassTab("students"); }, [props.attendanceSessionId]);
+  const seasonChoices = props.seasons.filter((season) => ["OPEN","STARTED", "COMPLETED"].includes(season.status) && seasonIncludesFormation(season, formationId, props.programs));
   const seasonValue = seasonChoices.some((season) => String(season.id) === props.attendanceSeasonId) ? props.attendanceSeasonId : "";
-  const seasonSessions = props.sessions.filter((session) => String(session.season) === seasonValue);
-  const selectedSession = seasonSessions.find((session) => String(session.id) === props.attendanceSessionId);
+  const selectedSeason = props.seasons.find((s) => String(s.id) === seasonValue);
+  const groups = selectedSeason?.groups || [];
+  const seasonSessions = props.sessions.filter((session) => String(session.season) === seasonValue && (groupFilter === "all" || String(session.group || "") === groupFilter));
+  const selectedSession = seasonSessions.find((session) => String(session.id) === props.attendanceSessionId) || props.sessions.find((session) => String(session.id) === props.attendanceSessionId && String(session.season) === seasonValue);
   const roster = props.enrollments.filter((item) => String(item.season) === seasonValue && (!selectedSession?.group || item.group === selectedSession.group) && ["ENTRANCE_PAID", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "LEFT"].includes(item.status));
   const record = (enrollmentId: number) => props.attendance.find((item) => item.session === selectedSession?.id && item.enrollment === enrollmentId);
+  const latestPaymentFor = (enrollmentId: number) => props.payments.filter((p) => (p.enrollment_summary?.id || p.enrollment_id) === enrollmentId).sort((a,b) => String(b.received_at).localeCompare(String(a.received_at)))[0];
   const mark = (enrollment: Enrollment, status: Attendance["status"]) => {
     if (!selectedSession) return;
     const existing = record(enrollment.id);
@@ -1563,55 +1674,303 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
       }
     }, "Everyone on this roster is marked present.");
   };
-  const present = roster.filter((item) => record(item.id)?.status === "PRESENT").length;
-  const unmarked = selectedSession ? roster.filter((item) => !record(item.id)).length : 0;
-  const stillDue = roster.filter((item) => Number(item.balance_due) > 0).length;
+  const completedHours = seasonSessions.filter((s) => s.is_completed).reduce((sum, s) => sum + Number(s.hours || 0), 0);
+  const plannedHours = Number(selectedSeason?.planned_hours || 0);
+
+  if (selectedSession) {
+    const present = roster.filter((item) => record(item.id)?.status === "PRESENT").length;
+    const unmarked = roster.filter((item) => !record(item.id)).length;
+    const stillDue = roster.filter((item) => Number(item.balance_due) > 0).length;
+    return <>
+      <StaffPageHeading eyebrow="CLASS DETAIL" title={selectedSession.topic || `Session ${selectedSession.session_number}`} subtitle={`${localized(selectedSeason, "name") || ""} · ${selectedSession.group_name || "All groups"} · ${dateLabel(selectedSession.date)}. Set class details, who came, and payments.`} actions={<div className="heading-actions"><button className="outline-btn" onClick={() => props.setAttendanceSessionId("")}>← Back to classes</button><button className="outline-btn" onClick={markAllPresent}>Mark remaining present</button></div>} />
+      <div className="attendance-controls">
+        <div className="attendance-count"><b>{present}<small> / {roster.length}</small></b><span>{unmarked ? `${unmarked} unmarked` : "Present"}</span>{stillDue > 0 && <small className="due-flag">{stillDue} still owe</small>}</div>
+        <div className="attendance-count"><b>{completedHours.toFixed(2)}<small>{plannedHours > 0 ? ` / ${plannedHours}` : ""}</small></b><span>Completed hours</span></div>
+      </div>
+
+      <div className="season-filter-tabs" style={{ marginBottom: 14 }}>
+        <button className={classTab === "students" ? "active" : ""} onClick={() => setClassTab("students")}>Students & payments</button>
+        <button className={classTab === "details" ? "active" : ""} onClick={() => setClassTab("details")}>Class details</button>
+      </div>
+
+      {classTab === "details" && <SessionTeachingForm key={`${selectedSession.id}-${selectedSession.hours}-${selectedSession.teacher}-${selectedSession.is_completed}-${selectedSession.date}-${selectedSession.starts_at}-${selectedSession.ends_at}-${selectedSession.substitute_teacher}`} session={selectedSession} runMutation={props.runMutation} />}
+
+      {classTab === "students" && <div className="panel attendance-panel">
+        <div className="panel-heading"><div><h3>Group members</h3><p>Mark who came and record payment for this class. Remaining balance updates after saving.</p></div></div>
+        {roster.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Attendance (came?)</th><th>Paid / Due</th><th>Payment for this class</th><th>Receipt</th></tr></thead><tbody>
+          {roster.map((enrollment) => {
+            const rec = record(enrollment.id);
+            const lastPayment = latestPaymentFor(enrollment.id);
+            const due = Number(enrollment.balance_due) > 0;
+            return <tr key={enrollment.id}>
+              <td><div className="attendance-student"><span className="avatar small-avatar">{enrollment.student_name.slice(0, 1)}</span><div><b>{enrollment.student_name}</b><small>{localized(enrollment, "target_title")}</small></div></div></td>
+              <td>
+                <div className="attendance-actions" style={{ justifyContent: "flex-start" }}>
+                  {(["PRESENT", "ABSENT", "LATE", "EXCUSED"] as const).map((status) => <button key={status} className={`${statusClass(status)} ${rec?.status === status ? "chosen" : ""}`} onClick={() => mark(enrollment, status)}>{status === "PRESENT" ? <Check size={14} /> : status === "ABSENT" ? <X size={14} /> : <Clock3 size={14} />} {STATUS_LABELS[status]}</button>)}
+                </div>
+              </td>
+              <td>
+                <span className={`status-badge ${statusClass(enrollment.payment_status)}`}>{STATUS_LABELS[enrollment.payment_status] || enrollment.payment_status}</span>
+                <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>Paid {money(enrollment.amount_paid)} · due {money(enrollment.balance_due)}</div>
+              </td>
+              <td>
+                {canRecordPayment(enrollment) ? <button className="btn btn-primary btn-small" onClick={() => setPaying(enrollment)}>{due ? "Set payment" : "Paid"}</button> : <span className="muted">—</span>}
+                <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>{due ? `Remaining ${money(enrollment.balance_due)}` : "Fully paid"}</div>
+              </td>
+              <td>{lastPayment?.proforma_url ? <button className="outline-btn" onClick={() => window.open(lastPayment.proforma_url, "_blank", "noopener")}>Print</button> : <span className="muted">—</span>}</td>
+            </tr>;
+          })}
+        </tbody></table></div> : <EmptyState title="No enrolled students yet" body="Confirmed students for this season/group appear on the roster." action={() => undefined} />}
+      </div>}
+
+      {addingClass && selectedSeason && <AddClassModal season={selectedSeason} groups={groups} sessions={seasonSessions} onClose={() => setAddingClass(false)} onSave={async (payload) => {
+        const ok = await props.runMutation(() => api.post("/sessions/", payload), "Class created.");
+        if (ok) setAddingClass(false);
+        return ok;
+      }} />}
+      {paying && <ClassPaymentModal enrollment={paying} session={selectedSession} onClose={() => setPaying(null)} runMutation={props.runMutation} onSaved={async (status, payment) => { await markAndPresent(paying, status); if (payment?.proforma_url) window.open(payment.proforma_url, "_blank", "noopener"); setPaying(null); }} />}
+    </>;
+  }
+
   return <>
-    <StaffPageHeading eyebrow="SESSION TRACKING" title="Attendance & class payments" subtitle="Mark attendance and collect payments in one place. Totals update automatically." actions={selectedSession ? <button className="outline-btn" onClick={markAllPresent}>Mark remaining present</button> : undefined} />
+    <StaffPageHeading eyebrow="CLASSES & ATTENDANCE" title="Classes" subtitle="Choose a season, then open a class to set details, attendance, and payments." />
     <div className="attendance-controls">
-      <label><span>Course</span><SelectMenu label="Filter attendance by formation" value={formationId} onChange={(value) => { setFormationId(value); props.setAttendanceSeasonId(""); props.setAttendanceSessionId(""); }} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} /></label>
-      <label><span>Season</span><SelectMenu label="Attendance season" value={seasonValue} placeholder="Choose a season" onChange={(value) => { props.setAttendanceSeasonId(value); props.setAttendanceSessionId(""); }} options={seasonChoices.map((season) => ({ value: String(season.id), label: `${localized(season, "name")} · ${localized(season, "target_title")}` }))} /></label>
-      <label><span>Class session</span><SelectMenu label="Class session" disabled={!seasonValue} value={props.attendanceSessionId} placeholder="Choose a session" onChange={props.setAttendanceSessionId} options={seasonSessions.map((session) => ({ value: String(session.id), label: `${session.group_name} · Session ${session.session_number} · ${dateLabel(session.date)}${session.topic ? ` · ${session.topic}` : ""}` }))} /></label>
-      <div className="attendance-count"><b>{present}<small> / {selectedSession ? roster.length : 0}</small></b><span>{unmarked ? `${unmarked} unmarked` : "Present"}</span>{stillDue > 0 && <small className="due-flag">{stillDue} still owe</small>}</div>
+      <label><span>Course</span><SelectMenu label="Filter classes by formation" value={formationId} onChange={(value) => { setFormationId(value); props.setAttendanceSeasonId(""); props.setAttendanceSessionId(""); setGroupFilter("all"); }} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} /></label>
+      <label><span>Season</span><SelectMenu label="Class season" value={seasonValue} placeholder="Choose a season" onChange={(value) => { props.setAttendanceSeasonId(value); props.setAttendanceSessionId(""); setGroupFilter("all"); }} options={seasonChoices.map((season) => ({ value: String(season.id), label: `${localized(season, "name")} · ${localized(season, "target_title")}` }))} /></label>
+      <label><span>Group</span><SelectMenu label="Group" disabled={!seasonValue} value={groupFilter} onChange={(value) => { setGroupFilter(value); props.setAttendanceSessionId(""); }} options={[{ value: "all", label: "All groups" }, ...groups.map((g) => ({ value: String(g.id), label: localized(g, "name") || g.name }))]} /></label>
     </div>
-    {selectedSession && <SessionTeachingForm key={`${selectedSession.id}-${selectedSession.hours}-${selectedSession.teacher}-${selectedSession.is_completed}`} session={selectedSession} runMutation={props.runMutation} />}
-    {selectedSession ? <div className="panel attendance-panel"><div className="panel-heading"><div><h3>{selectedSession.topic || `Session ${selectedSession.session_number}`}</h3><p>{dateLabel(selectedSession.date)} · {roster.length} students on the roster · balances and payment status update after each payment.</p></div></div>{roster.length ? <div className="attendance-roster">{roster.map((enrollment) => {
-      const rec = record(enrollment.id);
-      const due = Number(enrollment.balance_due) > 0;
-      return <div className="attendance-row attendance-row-rich" key={enrollment.id}>
-        <div className="attendance-student"><span className="avatar small-avatar">{enrollment.student_name.slice(0, 1)}</span><div><b>{enrollment.student_name}</b><small>{localized(enrollment, "target_title")}</small><div className="attendance-pay"><span className={`status-badge ${statusClass(enrollment.payment_status)}`}>{STATUS_LABELS[enrollment.payment_status] || enrollment.payment_status}</span><small>Paid {money(enrollment.amount_paid)} · due {money(enrollment.balance_due)}</small></div></div></div>
-        <div className="attendance-row-actions">
-          <div className="attendance-actions">{(["PRESENT", "ABSENT", "LATE", "EXCUSED"] as const).map((status) => <button key={status} className={`${statusClass(status)} ${rec?.status === status ? "chosen" : ""}`} onClick={() => mark(enrollment, status)}>{status === "PRESENT" ? <Check size={14} /> : status === "ABSENT" ? <X size={14} /> : <Clock3 size={14} />} {STATUS_LABELS[status]}</button>)}</div>
-          {canRecordPayment(enrollment) && <button className="btn btn-primary btn-small" onClick={() => setPaying(enrollment)}>{due ? "Collect payment" : "Payment"}</button>}
+
+    {selectedSeason ? <div className="panel" style={{ marginBottom: 14 }}>
+      <div className="panel-heading"><div><h3>Class sessions</h3><p>{localized(selectedSeason, "name")} · {seasonSessions.length} class{seasonSessions.length === 1 ? "" : "es"} · {completedHours.toFixed(2)} completed hour{completedHours === 1 ? "" : "s"}{plannedHours > 0 ? ` / ${plannedHours} planned` : ""}. Open a class to manage it.</p></div>
+        <div className="heading-actions">
+          <button className="outline-btn" onClick={() => setAddingClass(true)}>+ Add class</button>
+          {groupFilter !== "all" && <button className="outline-btn" onClick={() => {
+            const g = groups.find((x) => String(x.id) === groupFilter);
+            if (!g) return;
+            if (g.study_weekday === null || g.study_weekday === undefined || !g.study_starts_at || !g.study_ends_at) { window.alert("Set the group's study day/time in Seasons first, then generate."); return; }
+            void props.runMutation(() => api.post(`/groups/${g.id}/generate-schedule/`, { weekday: g.study_weekday, starts_at: g.study_starts_at, ends_at: g.study_ends_at }), "Class sessions generated from group schedule.");
+          }}>Generate schedule</button>}
         </div>
-      </div>;
-    })}</div> : <EmptyState title="No enrolled students yet" body="Confirmed students for this season appear on the roster." action={() => undefined} />}</div> : <EmptyState title="Choose a season and session" body="Sessions can be added after a season has started." action={() => undefined} />}
-    {paying && <AttendancePaymentEditor enrollment={paying} session={selectedSession} busy={props.busy} onClose={() => setPaying(null)} onSaved={async (status) => { await markAndPresent(paying, status || "PRESENT"); setPaying(null); }} runMutation={props.runMutation} />}
+      </div>
+      <div className="table-scroll"><table><thead><tr><th>#</th><th>Date</th><th>Group</th><th>Topic</th><th>Teacher</th><th>Hours</th><th>Status</th><th></th></tr></thead><tbody>
+        {seasonSessions.map((session) => <tr key={session.id} style={{ cursor: "pointer" }} onClick={() => props.setAttendanceSessionId(String(session.id))}>
+          <td>{session.session_number}</td>
+          <td>{dateLabel(session.date)}{session.starts_at ? <small style={{ display:"block", color:"#7a8f99" }}>{session.starts_at}{session.ends_at ? `–${session.ends_at}` : ""}</small> : null}</td>
+          <td>{session.group_name || "All groups"}</td>
+          <td>{session.topic || <span className="muted">—</span>}</td>
+          <td>{session.substitute_teacher_name ? <span title="Substitute">{session.substitute_teacher_name} <small className="muted">(sub)</small></span> : (session.teacher_name || <span className="muted">—</span>)}</td>
+          <td>{session.hours || <span className="muted">—</span>}</td>
+          <td><span className={`status-badge ${session.is_completed ? "published" : "draft"}`}>{session.is_completed ? "Completed" : "Planned"}</span></td>
+          <td><button className="btn btn-primary btn-small" onClick={(e) => { e.stopPropagation(); props.setAttendanceSessionId(String(session.id)); }}>Open</button></td>
+        </tr>)}
+        {!seasonSessions.length && <tr><td colSpan={8} className="muted">No classes yet. Add one or generate from the group schedule.</td></tr>}
+      </tbody></table></div>
+    </div> : <EmptyState title="Choose a season" body="Select a course and season to see classes, then open a class to manage attendance and payments." action={() => undefined} />}
+
+    {addingClass && selectedSeason && <AddClassModal season={selectedSeason} groups={groups} sessions={seasonSessions} onClose={() => setAddingClass(false)} onSave={async (payload) => {
+      const ok = await props.runMutation(() => api.post("/sessions/", payload), "Class created.");
+      if (ok) setAddingClass(false);
+      return ok;
+    }} />}
   </>;
 }
 
-function AttendancePaymentEditor({ enrollment, session, busy, onClose, onSaved, runMutation }: { enrollment: Enrollment; session?: ClassSession; busy: boolean; onClose: () => void; onSaved: (attendanceStatus?: Attendance["status"]) => Promise<void>; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean> }) {
+
+function AddClassModal({ season, groups, sessions, onClose, onSave }: { season: Season; groups: SeasonGroup[]; sessions: ClassSession[]; onClose: () => void; onSave: (payload: Record<string, unknown>) => Promise<boolean> }) {
+  const [groupId, setGroupId] = useState(groups[0] ? String(groups[0].id) : "");
+  const nextNumber = Math.max(0, ...sessions.filter((s) => (groupId ? String(s.group) === groupId : !s.group)).map((s) => s.session_number)) + 1;
+  const [form, setForm] = useState({ session_number: String(nextNumber || 1), date: season.starts_on || "", starts_at: "", ends_at: "", topic: "", hours: "", notes: "" });
+  useEffect(() => { setForm((c) => ({ ...c, session_number: String(nextNumber || 1) })); }, [groupId]); // eslint-disable-line
+  return <ModalFrame title="Add class" onClose={onClose}><form className="modal-form" onSubmit={async (e) => { e.preventDefault(); await onSave({ season: season.id, group: groupId ? Number(groupId) : null, session_number: Number(form.session_number), date: form.date, starts_at: form.starts_at || null, ends_at: form.ends_at || null, topic: form.topic, hours: form.hours || null, notes: form.notes }); }}>
+    {groups.length > 0 && <label>Group<SelectMenu label="Group" value={groupId} onChange={setGroupId} options={groups.map((g) => ({ value: String(g.id), label: localized(g, "name") || g.name }))} /></label>}
+    <div className="form-two"><label>Session number<input type="number" min={1} required value={form.session_number} onChange={(e) => setForm({ ...form, session_number: e.target.value })} /></label><label>Date<input type="date" required min={season.starts_on} max={season.ends_on} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label></div>
+    <div className="form-two"><label>Starts at<input type="time" value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} /></label><label>Ends at<input type="time" value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} /></label></div>
+    <label>Topic / title<input value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Sourdough basics" /></label>
+    <div className="form-two"><label>Planned hours <span className="optional">(optional)</span><input type="number" min={0.01} max={24} step="0.01" value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></label><label>Note <span className="optional">(optional)</span><input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Delay reason, room, etc." /></label></div>
+    <p className="inline-note">You can reschedule or mark a class delayed later by editing the class details.</p>
+    <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary">Create class</button></div>
+  </form></ModalFrame>;
+}
+function ClassPaymentModal({ enrollment, session, onClose, onSaved, runMutation }: { enrollment: Enrollment; session: ClassSession; onClose: () => void; onSaved: (status: Attendance["status"], payment?: Payment) => Promise<void>; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean> }) {
+  const due = Number(enrollment.balance_due || 0);
   const feeDue = Math.max(Number(enrollment.entrance_fee_due || 0), 0);
-  const balance = Number(enrollment.balance_due || 0);
-  const choices = [
-    ...(feeDue > 0 ? [{ value: "ENTRANCE_FEE", label: "Entrance fee", amount: feeDue.toFixed(2) }] : []),
-    ...(balance > 0 ? [{ value: feeDue > 0 ? "FULL" : "BALANCE", label: feeDue > 0 ? "Pay full balance" : "Pay remaining balance", amount: balance.toFixed(2) }] : []),
-  ];
-  const [kind, setKind] = useState(choices[0]?.value || "PAYMENT");
-  const [amount, setAmount] = useState(choices[0]?.amount || enrollment.balance_due);
+  const [amount, setAmount] = useState(due > 0 ? String(due) : "");
+  const [kind, setKind] = useState(feeDue > 0 ? "ENTRANCE_FEE" : "PAYMENT");
   const [method, setMethod] = useState("CASH");
-  const [reference, setReference] = useState("");
-  const [note, setNote] = useState("");
   const [attendanceStatus, setAttendanceStatus] = useState<Attendance["status"]>("PRESENT");
-  const choose = (value: string) => { const c = choices.find((item) => item.value === value); setKind(value); if (c) setAmount(c.amount); };
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState(`Paid during class ${session.session_number} (${session.date})`);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const ok = await runMutation(() => api.post("/payments/", { enrollment_id: enrollment.id, amount, kind, method, reference, note }), "Payment recorded and totals updated.");
-    if (ok) await onSaved(attendanceStatus);
+    let created: Payment | null = null;
+    const ok = await runMutation(async () => {
+      created = await api.post<Payment>("/payments/", { enrollment_id: enrollment.id, amount, kind, method, reference, note });
+      return created;
+    }, "Payment recorded and totals updated.");
+    if (ok) await onSaved(attendanceStatus, created || undefined);
   };
-  return <ModalFrame title="Collect payment in class" onClose={onClose}><div className="payment-context"><strong>{enrollment.student_name}</strong><span>{localized(enrollment, "target_title")} · {localized(enrollment, "season_name")}</span>{session && <span>Session {session.session_number} · {dateLabel(session.date)}</span>}<small>Paid {money(enrollment.amount_paid)} · due {money(enrollment.balance_due)} · entrance fee due {money(enrollment.entrance_fee_due)}</small><span className={`status-badge ${statusClass(enrollment.payment_status)}`}>{STATUS_LABELS[enrollment.payment_status]}</span></div><form className="modal-form" onSubmit={submit}><div className="form-two"><label>Payment type<SelectMenu label="Payment type" value={kind} onChange={choose} options={choices.map((c) => ({ value: c.value, label: `${c.label} · ${money(c.amount)}` }))} /></label><label>Amount (DA)<input type="number" min={0.01} max={Number(enrollment.balance_due)} step="0.01" required value={amount} onChange={(event) => setAmount(event.target.value)} /></label></div><div className="form-two"><label>Method<SelectMenu label="Payment method" value={method} onChange={setMethod} options={[{ value: "CASH", label: "Cash" }, { value: "BANK_TRANSFER", label: "Bank transfer" }, { value: "CARD", label: "Card" }, { value: "OTHER", label: "Other" }]} /></label><label>Attendance after payment<SelectMenu label="Attendance status" value={attendanceStatus} onChange={(value) => setAttendanceStatus(value as Attendance["status"])} options={[{ value: "PRESENT", label: "Present" }, { value: "LATE", label: "Late" }, { value: "EXCUSED", label: "Excused" }, { value: "ABSENT", label: "Absent" }]} /></label></div><label>Reference <span className="optional">(optional)</span><input value={reference} onChange={(event) => setReference(event.target.value)} /></label><label>Note <span className="optional">(optional)</span><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="e.g. paid during class" /></label><button className="btn btn-primary full-btn" disabled={busy}>{busy ? "Saving…" : "Record payment & attendance"}</button></form></ModalFrame>;
+  return <ModalFrame title="Record class payment" onClose={onClose}>
+    <div className="payment-context">
+      <strong>{enrollment.student_name}</strong>
+      <span>{localized(enrollment, "target_title")} · {localized(enrollment, "season_name")}</span>
+      <span>Class #{session.session_number} · {dateLabel(session.date)}{session.topic ? ` · ${session.topic}` : ""}</span>
+      <small>Paid {money(enrollment.amount_paid)} · due {money(enrollment.balance_due)} · entrance fee due {money(enrollment.entrance_fee_due)}</small>
+      <span className={`status-badge ${statusClass(enrollment.payment_status)}`}>{STATUS_LABELS[enrollment.payment_status]}</span>
+    </div>
+    <form className="modal-form" onSubmit={submit}>
+      <div className="form-two">
+        <label>Amount paid (DA)<input type="number" min={0.01} max={due} step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+        <label>Payment type<SelectMenu label="Payment type" value={kind} onChange={setKind} options={[...(feeDue > 0 ? [{ value: "ENTRANCE_FEE", label: "Entrance fee" }] : []), { value: "PAYMENT", label: "Payment" }, { value: "BALANCE", label: "Balance" }, { value: "FULL", label: "Full" }]} /></label>
+      </div>
+      <div className="form-two">
+        <label>Method<SelectMenu label="Payment method" value={method} onChange={setMethod} options={[{ value: "CASH", label: "Cash" }, { value: "BANK_TRANSFER", label: "Bank transfer" }, { value: "CARD", label: "Card" }, { value: "OTHER", label: "Other" }]} /></label>
+        <label>Attendance<SelectMenu label="Attendance status" value={attendanceStatus} onChange={(value) => setAttendanceStatus(value as Attendance["status"])} options={[{ value: "PRESENT", label: "Present" }, { value: "LATE", label: "Late" }, { value: "EXCUSED", label: "Excused" }, { value: "ABSENT", label: "Absent" }]} /></label>
+      </div>
+      <label>Reference <span className="optional">(optional)</span><input value={reference} onChange={(e) => setReference(e.target.value)} /></label>
+      <label>Note<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={due <= 0}>Save payment</button></div>
+    </form>
+  </ModalFrame>;
 }
 
+
+type WorkerRow = {
+  id: number; username: string; display_name: string; first_name?: string; last_name?: string; email?: string;
+  is_active: boolean; is_superuser?: boolean;
+  phone_number?: string; role?: string; status?: "ACTIVE"|"INACTIVE"|"SUSPENDED"; notes?: string;
+  total_paid?: string; payments?: Array<{ id:number; amount:string; paid_on:string; note:string; created_by_name?:string }>;
+};
+
+function WorkersAdmin() {
+  const [workers, setWorkers] = useState<WorkerRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [editing, setEditing] = useState<WorkerRow | null | "new">(null);
+  const [payingWorker, setPayingWorker] = useState<WorkerRow | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter !== "all") params.set("status", statusFilter === "ACTIVE" ? "active" : "inactive");
+      if (query.trim()) params.set("search", query.trim());
+      const data = await api.getAbsolute<WorkerRow[] | { results: WorkerRow[] }>(`/management/api/workers/${params.toString() ? `?${params}` : ""}`);
+      setWorkers(Array.isArray(data) ? data : (data.results || []));
+      setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load workers."); }
+    finally { setLoading(false); }
+  }, [query, statusFilter]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const onAdd = () => setEditing("new");
+    window.addEventListener("lm:add-worker", onAdd);
+    return () => window.removeEventListener("lm:add-worker", onAdd);
+  }, []);
+  const filtered = workers.filter((w) => {
+    if (statusFilter !== "all" && (w.status || (w.is_active ? "ACTIVE" : "INACTIVE")) !== statusFilter) return false;
+    return true;
+  });
+  return <section>
+    <div className="staff-page-heading"><div><div className="eyebrow">ADMIN ONLY</div><h1>Workers</h1><p>Create worker accounts, set roles/status, and track how much you paid them.</p></div><div className="heading-actions"><button className="btn btn-primary" onClick={() => setEditing("new")}><Plus size={15} /> Add worker</button></div></div>
+    {error && <p className="notice error" role="alert">{error}</p>}
+    {notice && <p role="status" className="notice success">{notice}</p>}
+    <div className="panel lm-record-form">
+      <div className="staff-toolbar">
+        <div className="search-box"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, username, phone, role..." /></div>
+        <div style={{ minWidth: 220 }}>
+          <SelectMenu label="Worker status filter" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All statuses" }, { value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "SUSPENDED", label: "Suspended" }]} placeholder="All statuses" />
+        </div>
+      </div>
+      <div className="table-summary"><b>{filtered.length} worker{filtered.length === 1 ? "" : "s"}</b><span>Click a row to edit.</span></div>
+      <div className="table-scroll"><table><thead><tr><th>Name</th><th>Username</th><th>Phone</th><th>Role</th><th>Status</th><th>Total paid</th><th></th></tr></thead><tbody>
+        {loading ? <tr><td colSpan={7} className="muted">Loading workers…</td></tr> : filtered.map((w) => <tr key={w.id} style={{ cursor: "pointer" }} onClick={() => setEditing(w)}>
+          <td><b>{w.display_name || w.username}</b><div className="muted" style={{ fontSize: 12 }}>{w.email || "—"}</div></td>
+          <td>@{w.username}</td>
+          <td>{w.phone_number || "—"}</td>
+          <td>{w.role || <span className="muted">No role</span>}</td>
+          <td><span className={`status-badge ${(w.status || (w.is_active ? "ACTIVE" : "INACTIVE")) === "ACTIVE" ? "published" : "draft"}`}>{w.status || (w.is_active ? "ACTIVE" : "INACTIVE")}</span></td>
+          <td>{money(w.total_paid || "0")}</td>
+          <td><div style={{ display:"flex", gap:8 }}><button className="outline-btn" onClick={(e) => { e.stopPropagation(); setEditing(w); }}>Edit</button><button className="outline-btn" onClick={(e) => { e.stopPropagation(); setPayingWorker(w); }}>Pay</button></div></td>
+        </tr>)}
+        {!loading && !filtered.length && <tr><td colSpan={7} className="muted">No workers found.</td></tr>}
+      </tbody></table></div>
+    </div>
+
+    {editing && <WorkerEditor worker={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={async (msg) => { setNotice(msg); setEditing(null); await load(); }} />}
+    {payingWorker && <WorkerPaymentModal worker={payingWorker} onClose={() => setPayingWorker(null)} onSaved={async () => { setNotice("Worker payment recorded."); setPayingWorker(null); await load(); }} />}
+  </section>;
+}
+
+function WorkerEditor({ worker, onClose, onSaved }: { worker: WorkerRow | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+  const [form, setForm] = useState({
+    username: worker?.username || "", password: "", first_name: worker?.first_name || "", last_name: worker?.last_name || "",
+    email: worker?.email || "", phone_number: worker?.phone_number || "", role: worker?.role || "",
+    status: (worker?.status || (worker?.is_active === false ? "INACTIVE" : "ACTIVE")) as "ACTIVE" | "INACTIVE" | "SUSPENDED", notes: worker?.notes || "", is_superuser: !!worker?.is_superuser,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setSaving(true); setError("");
+    try {
+      const payload: Record<string, unknown> = {
+        username: form.username, first_name: form.first_name, last_name: form.last_name, email: form.email,
+        is_superuser: form.is_superuser, role_input: form.role, phone_number_input: form.phone_number, status_input: form.status, notes_input: form.notes,
+      };
+      if (form.password) payload.password = form.password;
+      if (worker) await api.patchAbsolute(`/management/api/workers/${worker.id}/`, payload);
+      else { payload.password = form.password; await api.postAbsolute("/management/api/workers/", payload); }
+      await onSaved(worker ? "Worker updated." : "Worker account created.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not save worker."); }
+    finally { setSaving(false); }
+  };
+  return <ModalFrame title={worker ? "Edit worker" : "Add worker account"} onClose={onClose}>
+    <form className="modal-form" onSubmit={submit}>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <div className="form-two"><label>First name<input value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} /></label><label>Last name<input value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} /></label></div>
+      <div className="form-two"><label>Username<input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></label><label>{worker ? "New password (optional)" : "Password"}<input type="password" required={!worker} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={worker ? "Leave blank to keep current" : ""} /></label></div>
+      <div className="form-two"><label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label><label>Phone number<input value={form.phone_number} onChange={(e) => setForm({ ...form, phone_number: e.target.value })} placeholder="+213 ..." /></label></div>
+      <div className="form-two"><label>Role in company<input value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} placeholder="e.g. Manager, Store salesman, Formations manager" /></label><label>Status<SelectMenu label="Worker status" value={form.status} onChange={(v) => setForm({ ...form, status: v as "ACTIVE" | "INACTIVE" | "SUSPENDED" })} options={[{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "SUSPENDED", label: "Suspended" }]} /></label></div>
+      <label>Notes <span className="optional">(optional)</span><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Internal notes..." /></label>
+      <label className="check-row"><input type="checkbox" checked={form.is_superuser} onChange={(e) => setForm({ ...form, is_superuser: e.target.checked })} /> Superuser/admin access</label>
+      {worker && <div className="payment-context" style={{ marginTop: 8 }}><small>Total paid: {money(worker.total_paid || "0")}</small></div>}
+      <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : worker ? "Save worker" : "Create worker"}</button></div>
+    </form>
+  </ModalFrame>;
+}
+
+function WorkerPaymentModal({ worker, onClose, onSaved }: { worker: WorkerRow; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [amount, setAmount] = useState("");
+  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0,10));
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [rows, setRows] = useState<Array<{ id:number; amount:string; paid_on:string; note:string; created_by_name?:string }>>(worker.payments || []);
+  useEffect(() => { void api.getAbsolute<Array<{ id:number; amount:string; paid_on:string; note:string; created_by_name?:string }>>(`/management/api/workers/${worker.id}/payments/`).then(setRows).catch(() => undefined); }, [worker.id]);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setSaving(true); setError("");
+    try {
+      await api.postAbsolute(`/management/api/workers/${worker.id}/payments/`, { amount, paid_on: paidOn, note });
+      await onSaved();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not save payment."); }
+    finally { setSaving(false); }
+  };
+  return <ModalFrame title={`Pay worker · ${worker.display_name || worker.username}`} onClose={onClose}>
+    <div className="payment-context"><strong>{worker.display_name || worker.username}</strong><span>{worker.role || "Worker"} · @{worker.username}</span><small>Total paid so far: {money(worker.total_paid || "0")}</small></div>
+    <form className="modal-form" onSubmit={submit}>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <div className="form-two"><label>Amount (DA)<input type="number" min={0.01} step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></label><label>Paid on<input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label></div>
+      <label>Note <span className="optional">(optional)</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Salary, bonus, advance..." /></label>
+      <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Record payment"}</button></div>
+    </form>
+    <div className="panel-heading" style={{ marginTop: 14 }}><div><h3>Payment history</h3></div></div>
+    <div className="table-scroll"><table><thead><tr><th>Date</th><th>Amount</th><th>Note</th></tr></thead><tbody>
+      {rows.map((p) => <tr key={p.id}><td>{dateLabel(p.paid_on)}</td><td>{money(p.amount)}</td><td>{p.note || "—"}</td></tr>)}
+      {!rows.length && <tr><td colSpan={3} className="muted">No payments recorded.</td></tr>}
+    </tbody></table></div>
+  </ModalFrame>;
+}
 function CataloguePage(props: { formations: Formation[]; categories: Category[]; tags: Tag[]; onEdit: (editor: Editor) => void; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean> }) {
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("all");
@@ -1889,7 +2248,7 @@ function SeasonEditor({ item, formations, programs, busy, onClose, onSave }: { i
   const [scheduleEndsAt, setScheduleEndsAt] = useState("");
   const [useSchedule, setUseSchedule] = useState(false);
   const [targetType, setTargetType] = useState(item?.program ? "program" : "formation");
-  const [form, setForm] = useState({ name: item?.name || "", name_ar: item?.name_ar || "", formation: item?.formation ? String(item.formation) : "", program: item?.program ? String(item.program) : "", starts_on: item?.starts_on || "", ends_on: item?.ends_on || "", capacity: String(item?.capacity || 12), price_override: item?.price_override || "", status: item?.status || "DRAFT" });
+  const [form, setForm] = useState({ name: item?.name || "", name_ar: item?.name_ar || "", formation: item?.formation ? String(item.formation) : "", program: item?.program ? String(item.program) : "", starts_on: item?.starts_on || "", ends_on: item?.ends_on || "", capacity: String(item?.capacity || 12), planned_hours: String(item?.planned_hours ?? ""), price_override: item?.price_override || "", status: item?.status || "DRAFT" });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (targetType === "formation" && !form.formation) return;
@@ -1900,6 +2259,7 @@ function SeasonEditor({ item, formations, programs, busy, onClose, onSave }: { i
       program: targetType === "program" ? Number(form.program) : null,
       starts_on: form.starts_on, ends_on: form.ends_on,
       capacity: Number(form.capacity),
+      planned_hours: form.planned_hours === "" ? 0 : Number(form.planned_hours),
       price_override: form.price_override || null,
       status: form.status,
       ...(!item ? { initial_group_name: groupName, initial_group_name_ar: groupNameAr } : {}),
@@ -1928,8 +2288,9 @@ function SeasonEditor({ item, formations, programs, busy, onClose, onSave }: { i
     </>}
     <div className="form-two">
       <label>{item ? "Season capacity" : "First group capacity"}<input type="number" min={1} max={32767} required value={form.capacity} onChange={event => setForm(current => ({ ...current, capacity: event.target.value }))} /></label>
-      <label>Price override <span className="optional">(optional)</span><input type="number" min={0} step="0.01" value={form.price_override} onChange={event => setForm(current => ({ ...current, price_override: event.target.value }))} /></label>
+      <label>Planned hours <span className="optional">(can grow)</span><input type="number" min={0} step="0.5" value={form.planned_hours} onChange={event => setForm(current => ({ ...current, planned_hours: event.target.value }))} placeholder="e.g. 40" /></label>
     </div>
+    <label>Price override <span className="optional">(optional)</span><input type="number" min={0} step="0.01" value={form.price_override} onChange={event => setForm(current => ({ ...current, price_override: event.target.value }))} /></label>
     {item && <p className="inline-note">Edit each group's student limit and schedule in the Groups page.</p>}
     <label>Registration status<SelectMenu label="Registration status" value={form.status} onChange={value => setForm(current => ({ ...current, status: value as Season["status"] }))} options={[{ value: "DRAFT", label: "Draft" }, { value: "OPEN", label: "Open for applications" }, { value: "CANCELLED", label: "Cancelled" }, ...(!["DRAFT", "OPEN", "CANCELLED"].includes(form.status) ? [{ value: form.status, label: STATUS_LABELS[form.status] || form.status }] : [])]} /></label>
     <button className="btn btn-primary full-btn" disabled={busy || !(targetType === "formation" ? form.formation : form.program) || (useSchedule && (!scheduleStartsAt || !scheduleEndsAt))}>{busy ? "Saving…" : item ? "Save season" : "Create season"}</button>

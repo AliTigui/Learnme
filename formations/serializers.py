@@ -501,7 +501,7 @@ class SeasonSerializer(serializers.ModelSerializer):
         model = Season
         fields = [
             "id", "name", "name_ar", "formation", "program", "target_title", "target_title_ar", "starts_on", "ends_on",
-            "capacity", "price_override", "effective_price", "effective_entrance_fee", "status", "confirmed_count",
+            "capacity", "planned_hours", "price_override", "effective_price", "effective_entrance_fee", "status", "confirmed_count",
             "remaining_places", "is_under_capacity", "force_started", "started_at", "started_by_name",
             "created_at", "updated_at", "groups", "initial_group_name", "initial_group_name_ar",
             "schedule_weekday", "schedule_starts_at", "schedule_ends_at",
@@ -686,14 +686,15 @@ class PaymentSerializer(serializers.ModelSerializer):
     enrollment_id = serializers.PrimaryKeyRelatedField(source="enrollment", queryset=Enrollment.objects.all(), write_only=True)
     enrollment_summary = serializers.SerializerMethodField()
     received_by_name = serializers.CharField(source="received_by.username", read_only=True)
+    proforma_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
         fields = [
             "id", "enrollment_id", "enrollment_summary", "amount", "kind", "method", "reference", "note",
-            "received_at", "received_by_name",
+            "received_at", "received_by_name", "proforma_url",
         ]
-        read_only_fields = ["id", "enrollment_summary", "received_at", "received_by_name"]
+        read_only_fields = ["id", "enrollment_summary", "received_at", "received_by_name", "proforma_url"]
 
     def validate(self, attrs):
         enrollment = attrs.get("enrollment")
@@ -714,6 +715,9 @@ class PaymentSerializer(serializers.ModelSerializer):
             "target_ar": obj.enrollment.season.target_title_ar,
             "kind": obj.kind,
         }
+
+    def get_proforma_url(self, obj):
+        return f"/courses/payments/{obj.id}/proforma/"
 
 
 class ClassSessionSerializer(serializers.ModelSerializer):

@@ -282,6 +282,13 @@ class Season(models.Model):
     starts_on = models.DateField()
     ends_on = models.DateField()
     capacity = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    planned_hours = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Planned teaching hours for this season. Can be increased as classes are added.",
+    )
     # Optional override. If empty, the formation/program price is used.
     price_override = models.DecimalField(
         max_digits=10,

@@ -71,8 +71,8 @@ export function SessionTeachingForm({ session, runMutation }: { session: ClassSe
     setSaving(false);
   };
   return <form className="panel lm-record-form" onSubmit={submit}>
-    <h3>Session details, teacher & attendance setup</h3>
-    <p>Update the class date/time if needed. If another teacher came, set the substitute teacher so the manager and students can see it.</p>
+    <h3>Class details, schedule & teacher</h3>
+    <p>Update the class date/time if it was delayed or changed. If another teacher came, set the substitute teacher so the manager and students can see it.</p>
     {error && <p role="alert">{error}</p>}
     {saveError && <p role="alert">{saveError}</p>}
     <div className="lm-form-grid">
@@ -83,7 +83,7 @@ export function SessionTeachingForm({ session, runMutation }: { session: ClassSe
       <label>Substitute teacher (if another teacher came)<select value={substituteTeacher} onChange={e => setSubstituteTeacher(e.target.value)}><option value="">No substitute</option>{teachers.filter(t => t.is_active || t.id === session.substitute_teacher).map(t => <option key={t.id} value={t.id}>{t.name}{!t.is_active ? " (Archived)" : ""}</option>)}</select></label>
       <label>Teaching hours<input type="number" step="0.01" min="0.01" max="24" required={completed} value={hours} onChange={e => setHours(e.target.value)} placeholder="2.5" /></label>
     </div>
-    <label className="lm-check"><input type="checkbox" checked={completed} onChange={e => setCompleted(e.target.checked)} />Class completed</label>
+    <label className="lm-check"><input type="checkbox" checked={completed} onChange={e => setCompleted(e.target.checked)} />Class completed (counts hours)</label>
     <button className="btn btn-primary" disabled={saving || !!error}>{saving ? "Saving…" : "Save session"}</button>
   </form>;
 }

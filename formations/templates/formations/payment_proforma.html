@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Payment Receipt {{ payment.id }}</title>
+  <style>
+    body{font-family:Arial,sans-serif;margin:24px;color:#1f2d3d;background:#f6f8fa}
+    .sheet{max-width:860px;margin:0 auto;background:#fff;border:1px solid #dbe5ea;border-radius:12px;padding:28px}
+    .top{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:2px solid #e7eef2;padding-bottom:16px;margin-bottom:18px}
+    h1{margin:0;font-size:28px;color:#153b50}.muted{color:#647b86;font-size:13px;line-height:1.5}
+    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#eef7fa;color:#0b6f86;font-size:12px;font-weight:700}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
+    .card{border:1px solid #e3eaee;border-radius:10px;padding:14px}.card h3{margin:0 0 8px;font-size:13px;color:#56707d;text-transform:uppercase;letter-spacing:.04em}
+    .row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}.row b{color:#153b50}
+    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{padding:10px 8px;border-bottom:1px solid #e7ecef;text-align:left;font-size:14px}th{color:#56707d;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+    .totals{margin-top:18px;margin-left:auto;max-width:360px}.totals .row{border-bottom:1px solid #edf2f4}.totals .grand{font-size:18px;font-weight:700;color:#153b50}
+    .actions{margin-top:20px;display:flex;gap:10px}.btn{padding:10px 14px;border-radius:8px;border:1px solid #bfd3db;background:#fff;color:#153b50;text-decoration:none;font-size:13px;cursor:pointer}
+    .btn-primary{background:#0f7f95;color:#fff;border-color:#0f7f95}
+    .foot{margin-top:22px;padding-top:14px;border-top:1px solid #e7ecef;color:#647b86;font-size:12px;line-height:1.6}
+    @media print{body{background:#fff;margin:0}.sheet{border:none;border-radius:0;max-width:none;padding:0}.actions{display:none}}
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="top">
+      <div>
+        <div class="muted" style="font-weight:700;letter-spacing:.08em">LEARN ME</div>
+        <h1>Payment Receipt / Proforma</h1>
+        <div class="muted">Receipt #{{ payment.id }} · {{ payment.received_at|date:"Y-m-d H:i" }}</div>
+      </div>
+      <div style="text-align:right">
+        <div class="badge">{{ payment.get_kind_display }}</div>
+        <div class="muted" style="margin-top:8px">Status: {{ enrollment.payment_status }}</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Student</h3>
+        <div class="row"><span>Name</span><b>{{ student_name }}</b></div>
+        <div class="row"><span>Email</span><b>{{ student_email|default:"—" }}</b></div>
+        <div class="row"><span>Phone</span><b>{{ student_phone|default:"—" }}</b></div>
+      </div>
+      <div class="card">
+        <h3>Course / Season</h3>
+        <div class="row"><span>Target</span><b>{{ target_title }}</b></div>
+        <div class="row"><span>Season</span><b>{{ season_name }}</b></div>
+        <div class="row"><span>Group</span><b>{{ group_name|default:"—" }}</b></div>
+      </div>
+    </div>
+
+    <table>
+      <thead><tr><th>Description</th><th>Method</th><th>Reference</th><th>Amount</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>{{ payment.get_kind_display }}{% if payment.note %}<div class="muted">{{ payment.note }}</div>{% endif %}</td>
+          <td>{{ payment.get_method_display }}</td>
+          <td>{{ payment.reference|default:"—" }}</td>
+          <td><b>{{ payment.amount }} DA</b></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="totals">
+      <div class="row"><span>Total price</span><b>{{ enrollment.price_at_enrollment }} DA</b></div>
+      <div class="row"><span>Entrance fee</span><b>{{ enrollment.entrance_fee_at_enrollment }} DA</b></div>
+      <div class="row"><span>Total paid</span><b>{{ enrollment.amount_paid }} DA</b></div>
+      <div class="row grand"><span>Remaining to pay</span><b>{{ enrollment.balance_due }} DA</b></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+      <button class="btn" onclick="window.close()">Close</button>
+    </div>
+
+    <div class="foot">
+      Received by: {{ received_by|default:"—" }}. This document confirms the payment recorded above. Remaining balance is due according to the season payment agreement.
+    </div>
+  </div>
+</body>
+</html>

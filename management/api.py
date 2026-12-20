@@ -267,16 +267,46 @@ class GroupViewSet(viewsets.ModelViewSet):
 # WORKER VIEWSET
 # -------------------------
 
-class WorkerViewSet(viewsets.ReadOnlyModelViewSet):
+class WorkerViewSet(viewsets.ModelViewSet):
 
     serializer_class = WorkerSerializer
 
     permission_classes = [IsSuperUser]
 
-    queryset = User.objects.filter(
-        is_staff=True,
-        is_active=True
-    ).order_by("username")
+    def get_queryset(self):
+        qs = User.objects.filter(is_staff=True).select_related("worker_profile").prefetch_related("worker_payments_received").order_by("username")
+        status = self.request.query_params.get("status")
+        role = self.request.query_params.get("role")
+        q = self.request.query_params.get("search")
+        if status == "active":
+            qs = qs.filter(is_active=True)
+        elif status == "inactive":
+            qs = qs.filter(is_active=False)
+        if role:
+            qs = qs.filter(worker_profile__role__icontains=role)
+        if q:
+            qs = qs.filter(Q(username__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q) | Q(email__icontains=q) | Q(worker_profile__role__icontains=q) | Q(worker_profile__phone_number__icontains=q))
+        return qs
+
+    @action(detail=True, methods=["post"], url_path="payments")
+    def add_payment(self, request, pk=None):
+        worker = self.get_object()
+        from .serializers import WorkerPaymentSerializer
+        from .models import WorkerPayment
+        amount = request.data.get("amount")
+        note = request.data.get("note", "")
+        paid_on = request.data.get("paid_on") or timezone.localdate()
+        if not amount:
+            return Response({"amount": "Amount is required."}, status=400)
+        payment = WorkerPayment.objects.create(worker=worker, amount=amount, note=note, paid_on=paid_on, created_by=request.user)
+        return Response(WorkerPaymentSerializer(payment).data, status=201)
+
+    @action(detail=True, methods=["get"], url_path="payments")
+    def list_payments(self, request, pk=None):
+        worker = self.get_object()
+        from .serializers import WorkerPaymentSerializer
+        qs = worker.worker_payments_received.all()
+        return Response(WorkerPaymentSerializer(qs, many=True).data)
 
 
 

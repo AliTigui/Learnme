@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import ProductFormModal from "./components/ProductFormModal";
 import ProductCategories from "./components/ProductCategories";
 import Locations from "./components/Locations";
@@ -42,6 +43,11 @@ function StockWorkspace() {
   const [notice, setNotice] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [adjustProduct, setAdjustProduct] = useState<Product | null>(null);
+  const [adjustQty, setAdjustQty] = useState("0");
+  const [adjustNote, setAdjustNote] = useState("");
+  const [adjustSaving, setAdjustSaving] = useState(false);
+  const [adjustError, setAdjustError] = useState("");
 
   const selectedBlockData = blocks.find((block) => block.id === selectedBlock) ?? null;
   const selectedSubblockData = subblocks.find((item) => item.id === selectedSubblock) ?? null;
@@ -195,6 +201,41 @@ function StockWorkspace() {
       window.setTimeout(() => setNotice(""), 3500);
     } catch (error) {
       setProductError(error instanceof Error ? error.message : "Could not delete this product.");
+    }
+  }
+
+  function openAdjust(product: Product) {
+    setAdjustProduct(product);
+    setAdjustQty(String(product.quantity));
+    setAdjustNote("");
+    setAdjustError("");
+  }
+
+  async function saveAdjust(event: FormEvent) {
+    event.preventDefault();
+    if (!adjustProduct) return;
+    const quantity = Number(adjustQty);
+    if (!Number.isInteger(quantity) || quantity < 0) {
+      setAdjustError("Quantity must be a whole number (0 or more).");
+      return;
+    }
+    setAdjustSaving(true);
+    setAdjustError("");
+    try {
+      await stockApi.createStockUpdate({
+        product_id: adjustProduct.id,
+        action_type: "ADJUSTMENT",
+        quantity,
+        note: adjustNote.trim() || "Manual stock correction from dashboard",
+      });
+      setNotice(`Stock updated for ${localized(adjustProduct, "name", lang)}.`);
+      setAdjustProduct(null);
+      await refreshProducts();
+      window.setTimeout(() => setNotice(""), 3500);
+    } catch (error) {
+      setAdjustError(error instanceof Error ? error.message : "Could not update stock quantity.");
+    } finally {
+      setAdjustSaving(false);
     }
   }
 
@@ -510,6 +551,7 @@ function StockWorkspace() {
                         <td><span className="price-value">{formatPrice(product.price)}</span></td>
                         <td>
                           <div className="row-actions">
+                            <button className="row-action" type="button" onClick={() => openAdjust(product)} aria-label={`Adjust stock for ${localized(product, "name", lang)}`} title="Adjust stock quantity">±</button>
                             <button className="row-action" type="button" onClick={() => startEdit(product)} aria-label={`Edit ${localized(product, "name", lang)}`} title="Edit product">✎</button>
                             <button className="row-action row-action-danger" type="button" onClick={() => void deleteProduct(product)} aria-label={`Delete ${localized(product, "name", lang)}`} title="Delete product">⌫</button>
                           </div>
@@ -541,6 +583,41 @@ function StockWorkspace() {
         onSave={saveProduct}
         onRefresh={loadDirectory}
       />
+
+      {adjustProduct && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !adjustSaving) setAdjustProduct(null); }}>
+        <section className="product-modal" role="dialog" aria-modal="true" aria-labelledby="adjust-stock-title" style={{ maxWidth: 520 }}>
+          <div className="modal-header">
+            <div>
+              <p className="eyebrow">QUICK STOCK FIX</p>
+              <h2 id="adjust-stock-title">Adjust stock quantity</h2>
+              <p className="modal-subtitle">{localized(adjustProduct, "name", lang)} · {adjustProduct.reference}</p>
+            </div>
+            <button className="icon-button modal-close" type="button" onClick={() => setAdjustProduct(null)} disabled={adjustSaving} aria-label="Close">×</button>
+          </div>
+          <form className="modal-form" onSubmit={saveAdjust}>
+            <div className="form-grid">
+              <label className="field">
+                <span>Current quantity</span>
+                <input value={String(adjustProduct.quantity)} disabled readOnly />
+              </label>
+              <label className="field">
+                <span>New quantity</span>
+                <input type="number" min={0} step={1} value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} required />
+              </label>
+              <label className="field field-span-2">
+                <span>Reason / note <small>(optional)</small></span>
+                <input value={adjustNote} onChange={(e) => setAdjustNote(e.target.value)} placeholder="e.g. Damaged item, inventory count correction..." maxLength={255} />
+              </label>
+            </div>
+            <p className="field-hint" style={{ marginTop: 10 }}>This creates a stock adjustment record (quick fix). Normal stock changes should still come from purchases/sales.</p>
+            {adjustError && <p className="form-error" role="alert">{adjustError}</p>}
+            <div className="modal-footer">
+              <button type="button" className="button button-secondary" onClick={() => setAdjustProduct(null)} disabled={adjustSaving}>Cancel</button>
+              <button type="submit" className="button button-primary" disabled={adjustSaving}>{adjustSaving ? "Saving..." : "Save quantity"}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
     </div>
   );
 }

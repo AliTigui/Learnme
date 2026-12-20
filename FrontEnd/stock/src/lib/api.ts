@@ -139,6 +139,14 @@ export const stockApi = {
   deleteProduct(id: number) {
     return request(`${API_ROOT}/products/${id}/`, { method: "DELETE" });
   },
+
+  createStockUpdate(data: { product_id: number; action_type: "IN" | "OUT" | "ADJUSTMENT"; quantity: number; note?: string }) {
+    return request(`${API_ROOT}/stock-updates/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  },
 };
 
 export function imageUrl(image: string | null): string | null {
