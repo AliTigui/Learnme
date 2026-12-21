@@ -204,9 +204,38 @@ function App() {
   const [wishlistBusy, setWishlistBusy] = useState(false)
   const [publicWishlistLoading, setPublicWishlistLoading] = useState(Boolean(sharedWishlistToken()))
   const [productHistory, setProductHistory] = useState<ProductHistory | null>(null)
+  const [historyTab, setHistoryTab] = useState<'movements' | 'sales' | 'prices'>('movements')
+  const [historyAction, setHistoryAction] = useState('')
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [historyDatePreset, setHistoryDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM'>('ALL')
+  const [historyDateFrom, setHistoryDateFrom] = useState('')
+  const [historyDateTo, setHistoryDateTo] = useState('')
+  const [restockProduct, setRestockProduct] = useState<Product | null>(null)
+  const [restockQty, setRestockQty] = useState('1')
+  const [restockNote, setRestockNote] = useState('')
+  const [restockSaving, setRestockSaving] = useState(false)
+  const [restockError, setRestockError] = useState('')
   const [customerHistory, setCustomerHistory] = useState<{ customer: Customer; history: CustomerHistory } | null>(null)
+  const [customerHistoryTab, setCustomerHistoryTab] = useState<'sales' | 'products'>('sales')
+  const [customerHistoryQuery, setCustomerHistoryQuery] = useState('')
+  const [customerHistoryStatus, setCustomerHistoryStatus] = useState('')
+  const [customerHistoryDatePreset, setCustomerHistoryDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM'>('ALL')
+  const [customerHistoryDateFrom, setCustomerHistoryDateFrom] = useState('')
+  const [customerHistoryDateTo, setCustomerHistoryDateTo] = useState('')
   const [saleFocus, setSaleFocus] = useState<Sale | null>(null)
+  const [deliveryFocus, setDeliveryFocus] = useState<Sale | null>(null)
+  const [deliveryQuery, setDeliveryQuery] = useState('')
+  const [deliveryStatusFilter, setDeliveryStatusFilter] = useState('')
+  const [deliveryProvider, setDeliveryProvider] = useState('')
   const [saleSearch, setSaleSearch] = useState('')
+  const [saleProductRef, setSaleProductRef] = useState('')
+  const [saleCustomer, setSaleCustomer] = useState('')
+  const [saleStatus, setSaleStatus] = useState('')
+  const [saleFulfillment, setSaleFulfillment] = useState('')
+  const [salePayment, setSalePayment] = useState('')
+  const [saleDatePreset, setSaleDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM'>('ALL')
+  const [saleDateFrom, setSaleDateFrom] = useState('')
+  const [saleDateTo, setSaleDateTo] = useState('')
   const [customerSearch, setCustomerSearch] = useState('')
   const [posLines, setPosLines] = useState<SaleLine[]>([])
   const [posSearch, setPosSearch] = useState('')
@@ -758,13 +787,64 @@ function App() {
     try {
       const history = await api<ProductHistory>(paths.store(`/products/${product.id}/history/`))
       setProductHistory(history)
+      setHistoryTab('movements')
+      setHistoryAction('')
+      setHistoryQuery('')
+      setHistoryDatePreset('ALL')
+      setHistoryDateFrom('')
+      setHistoryDateTo('')
     } catch (historyError) { setError(getError(historyError)) }
+  }
+
+  function openRestock(product: Product) {
+    setRestockProduct(product)
+    setRestockQty('1')
+    setRestockNote('')
+    setRestockError('')
+  }
+
+  async function submitRestock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!restockProduct) return
+    const quantity = Number(restockQty)
+    if (!Number.isInteger(quantity) || quantity < 1) { setRestockError('Enter a whole number (1 or more).'); return }
+    setRestockSaving(true)
+    setRestockError('')
+    try {
+      await api(paths.stock('/stock-updates/'), {
+        method: 'POST',
+        body: JSON.stringify({
+          product_id: restockProduct.id,
+          action_type: 'IN',
+          quantity,
+          note: restockNote.trim() || `Stock purchased / received (+${quantity})`,
+        }),
+      })
+      setNotice(`Stock updated: +${quantity} added to ${localized(restockProduct, 'name', lang)}.`)
+      const restockedId = restockProduct.id
+      setRestockProduct(null)
+      await refreshProducts()
+      if (productHistory?.product?.id === restockedId) {
+        const history = await api<ProductHistory>(paths.store(`/products/${restockedId}/history/`))
+        setProductHistory(history)
+      }
+    } catch (err) {
+      setRestockError(getError(err))
+    } finally {
+      setRestockSaving(false)
+    }
   }
 
   async function openCustomerHistory(customer: Customer) {
     try {
       const history = await api<CustomerHistory>(paths.store(`/customers/${customer.id}/history/`))
       setCustomerHistory({ customer, history })
+      setCustomerHistoryTab('sales')
+      setCustomerHistoryQuery('')
+      setCustomerHistoryStatus('')
+      setCustomerHistoryDatePreset('ALL')
+      setCustomerHistoryDateFrom('')
+      setCustomerHistoryDateTo('')
     } catch (historyError) { setError(getError(historyError)) }
   }
 
@@ -956,7 +1036,52 @@ function App() {
   const staffRevenue = useMemo(() => activeSales.reduce((sum, sale) => sum + Number(sale.total || 0), 0), [activeSales])
   const staffOutstanding = useMemo(() => activeSales.reduce((sum, sale) => sum + Number(sale.balance_due || 0), 0), [activeSales])
   const lowStock = useMemo(() => products.filter((product) => product.quantity <= 5).length, [products])
-  const filteredSales = useMemo(() => sales.filter((sale) => !saleSearch.trim() || `${sale.reference} ${sale.customer_name} ${sale.items.map((item) => `${item.product_name} ${item.product_name_ar ?? ''}`).join(' ')}`.toLowerCase().includes(saleSearch.toLowerCase())), [sales, saleSearch])
+  const filteredSales = useMemo(() => sales.filter((sale) => {
+    const q = saleSearch.trim().toLowerCase()
+    const refQ = saleProductRef.trim().toLowerCase()
+    if (q) {
+      const hay = `${sale.reference} ${sale.customer_name} ${sale.items.map((item) => `${item.product_name} ${item.product_name_ar ?? ''} ${item.product_reference ?? ''}`).join(' ')}`.toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    if (refQ) {
+      const refs = sale.items.map((item) => String(item.product_reference || '').toLowerCase()).join(' ')
+      if (!refs.includes(refQ)) return false
+    }
+    if (saleCustomer) {
+      const name = String(sale.customer_name || '').toLowerCase()
+      if (name !== saleCustomer.toLowerCase()) return false
+    }
+    if (saleStatus && sale.status !== saleStatus) return false
+    if (saleFulfillment && sale.fulfillment_method !== saleFulfillment) return false
+    if (salePayment === 'PAID' && Number(sale.balance_due) > 0) return false
+    if (salePayment === 'UNPAID' && Number(sale.balance_due) <= 0) return false
+    if (salePayment === 'PARTIAL' && !(Number(sale.amount_paid) > 0 && Number(sale.balance_due) > 0)) return false
+    if (saleDatePreset !== 'ALL') {
+      const created = new Date(sale.created_at)
+      if (Number.isNaN(created.getTime())) return false
+      const now = new Date()
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      if (saleDatePreset === 'TODAY') {
+        if (created < startOfToday) return false
+      } else if (saleDatePreset === 'LAST_7') {
+        const from = new Date(startOfToday); from.setDate(from.getDate() - 6)
+        if (created < from) return false
+      } else if (saleDatePreset === 'LAST_30') {
+        const from = new Date(startOfToday); from.setDate(from.getDate() - 29)
+        if (created < from) return false
+      } else if (saleDatePreset === 'CUSTOM') {
+        if (saleDateFrom) {
+          const from = new Date(`${saleDateFrom}T00:00:00`)
+          if (created < from) return false
+        }
+        if (saleDateTo) {
+          const to = new Date(`${saleDateTo}T23:59:59.999`)
+          if (created > to) return false
+        }
+      }
+    }
+    return true
+  }), [sales, saleSearch, saleProductRef, saleCustomer, saleStatus, saleFulfillment, salePayment, saleDatePreset, saleDateFrom, saleDateTo])
   const filteredCustomers = useMemo(() => customers.filter((customer) => !customerSearch.trim() || `${normalName(customer)} ${customer.username} ${customer.email} ${customer.phone}`.toLowerCase().includes(customerSearch.toLowerCase())), [customers, customerSearch])
   const cartSubtotal = cart?.items.reduce((sum, item) => sum + Number(item.line_total), 0) ?? 0
   const activeWishlist = wishlists.find((list) => list.id === activeWishlistId) ?? wishlists[0] ?? null
@@ -1170,7 +1295,96 @@ function App() {
   }
 
   function StaffProducts() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">CATALOGUE & PRICE CONTROL</span><h1>Product catalogue</h1><p>Search products, review availability, update prices, and inspect their complete history.</p></div><a className="button button-secondary" href="/stock/">Manage stock & add products <span>↗</span></a></div><label className="search-box wide-search"><span>⌕</span><input value={shopQuery} onChange={(event) => setShopQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void refreshProducts() }} placeholder="Find a product by name or reference..." /><button type="button" onClick={() => void refreshProducts()}>Search</button></label><section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">LIVE INVENTORY</span><h2>{products.length} products in this view</h2></div><span className="mini-pill">PRICE & HISTORY</span></div>{products.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Product</th><th>Reference</th><th>Location</th><th>On hand</th><th>Cost price</th><th>Selling price</th><th>Actions</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><div className="product-table-name"><ProductVisual product={product} /><strong>{localized(product, 'name', lang)}</strong></div></td><td>{product.reference}</td><td>{localized(product, 'block_name', lang) || '—'}{localized(product, 'subblock_name', lang) ? ` / ${localized(product, 'subblock_name', lang)}` : ''}</td><td><span className={product.quantity <= 5 ? 'quantity-low' : ''}>{product.quantity}</span></td><td>{money(product.purchase_price)}</td><td className="amount-cell">{money(product.price)}</td><td><div className="table-actions"><button type="button" onClick={() => setProductEditor(product)}>Edit price</button><button type="button" onClick={() => void openProductHistory(product)}>History</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No products match" detail="Try another search or add products from the Stock workspace." action={<a className="text-link" href="/stock/">Open stock management ↗</a>} />}</section><div className="info-callout"><span>i</span><p>Product creation, quantities, and storage locations remain in the Stock app. This workspace focuses on store pricing, selling, quotations, customer history, and fulfilment.</p></div></>
+    if (productHistory) {
+      const p = productHistory.product
+      const inDateRange = (value: string) => {
+        if (historyDatePreset === 'ALL') return true
+        const d = new Date(value)
+        if (Number.isNaN(d.getTime())) return false
+        const now = new Date()
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        if (historyDatePreset === 'TODAY') return d >= start
+        if (historyDatePreset === 'LAST_7') { const f = new Date(start); f.setDate(f.getDate() - 6); return d >= f }
+        if (historyDatePreset === 'LAST_30') { const f = new Date(start); f.setDate(f.getDate() - 29); return d >= f }
+        if (historyDatePreset === 'CUSTOM') {
+          if (historyDateFrom && d < new Date(`${historyDateFrom}T00:00:00`)) return false
+          if (historyDateTo && d > new Date(`${historyDateTo}T23:59:59.999`)) return false
+          return true
+        }
+        return true
+      }
+      const q = historyQuery.trim().toLowerCase()
+      const movements = productHistory.stock_movements.filter((m) => {
+        if (historyAction && m.action_type !== historyAction) return false
+        if (!inDateRange(m.update_date)) return false
+        if (q) {
+          const hay = `${m.action_type} ${m.note || ''} ${m.user || ''} ${m.quantity}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      const sales = productHistory.sales.filter((s) => {
+        if (!inDateRange(s.created_at)) return false
+        if (q) {
+          const hay = `${s.reference} ${s.customer_name || ''} ${s.status}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      const prices = productHistory.price_history.filter((h) => {
+        if (!inDateRange(h.changed_at)) return false
+        if (q) {
+          const hay = `${h.reason || ''} ${h.changed_by_name || ''} ${h.old_selling_price} ${h.new_selling_price}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      const hasFilters = !!(q || historyAction || historyDatePreset !== 'ALL' || historyDateFrom || historyDateTo)
+      const reset = () => { setHistoryQuery(''); setHistoryAction(''); setHistoryDatePreset('ALL'); setHistoryDateFrom(''); setHistoryDateTo('') }
+      return <>
+        <div className="page-heading-row">
+          <div><span className="page-kicker">PRODUCT HISTORY</span><h1>{localized(p, 'name', lang)}</h1><p>{p.reference} · Review stock movements, sales, and price changes.</p></div>
+          <div className="page-heading-actions"><button className="button button-secondary" type="button" onClick={() => openRestock(p)}>+ Stock in</button><button className="button button-secondary" type="button" onClick={() => setProductHistory(null)}>← Back to products</button></div>
+        </div>
+
+        <section className="journal-summary-grid" aria-label="Product summary">
+          <div className="journal-summary-card"><span className="journal-summary-label">Stock on hand</span><strong>{productHistory.summary.stock_on_hand}</strong><small>Current quantity</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Units sold</span><strong>{productHistory.summary.units_sold}</strong><small>{productHistory.summary.sale_count} sale(s)</small></div>
+          <div className="journal-summary-card is-earned"><span className="journal-summary-label">Revenue</span><strong>{money(productHistory.summary.revenue)}</strong><small>Total product revenue</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Last sold</span><strong style={{fontSize:'16px'}}>{productHistory.summary.last_sold_at ? dateLabel(productHistory.summary.last_sold_at) : '—'}</strong><small>Most recent sale</small></div>
+        </section>
+
+        <section className="panel-card journal-filters">
+          <div className="panel-title-row"><div><span className="panel-kicker">HISTORY FILTERS</span><h2>Filter movements</h2></div>{hasFilters && <button className="text-button" type="button" onClick={reset}>Reset filters</button>}</div>
+          <div className="journal-filter-grid">
+            <label className="field-label">Search<input value={historyQuery} onChange={(e) => setHistoryQuery(e.target.value)} placeholder="Note, user, reference..." /></label>
+            <label className="field-label">Movement type<select value={historyAction} onChange={(e) => setHistoryAction(e.target.value)} disabled={historyTab !== 'movements'}><option value="">All types</option><option value="IN">Stock in</option><option value="OUT">Stock out</option><option value="ADJUSTMENT">Adjustment</option></select></label>
+            <label className="field-label">Date range<select value={historyDatePreset} onChange={(e) => setHistoryDatePreset(e.target.value as any)}><option value="ALL">All time</option><option value="TODAY">Today</option><option value="LAST_7">Last 7 days</option><option value="LAST_30">Last 30 days</option><option value="CUSTOM">Custom range</option></select></label>
+            {historyDatePreset === 'CUSTOM' && <label className="field-label">From<input type="date" value={historyDateFrom} onChange={(e) => setHistoryDateFrom(e.target.value)} /></label>}
+            {historyDatePreset === 'CUSTOM' && <label className="field-label">To<input type="date" value={historyDateTo} onChange={(e) => setHistoryDateTo(e.target.value)} /></label>}
+          </div>
+        </section>
+
+        <div className="history-tabs">
+          <button type="button" className={`history-tab${historyTab === 'movements' ? ' active' : ''}`} onClick={() => setHistoryTab('movements')}>Stock movements <span>{movements.length}</span></button>
+          <button type="button" className={`history-tab${historyTab === 'sales' ? ' active' : ''}`} onClick={() => setHistoryTab('sales')}>Sales <span>{sales.length}</span></button>
+          <button type="button" className={`history-tab${historyTab === 'prices' ? ' active' : ''}`} onClick={() => setHistoryTab('prices')}>Price changes <span>{prices.length}</span></button>
+        </div>
+
+        <section className="panel-card table-panel">
+          {historyTab === 'movements' && <>{movements.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Date</th><th>Type</th><th>Quantity</th><th>Note</th><th>User</th></tr></thead><tbody>{movements.map((m) => <tr key={m.id}><td>{dateLabel(m.update_date)}</td><td><span className={`movement-pill movement-${m.action_type.toLowerCase()}`}>{m.action_type === 'IN' ? 'Stock in' : m.action_type === 'OUT' ? 'Stock out' : 'Adjustment'}</span></td><td className="amount-cell">{m.action_type === 'OUT' ? `-${m.quantity}` : `+${m.quantity}`}</td><td>{m.note || '—'}</td><td>{m.user || '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="No movements found" detail={hasFilters ? 'Try changing or resetting filters.' : 'No stock movements recorded for this product yet.'} />}</>}
+          {historyTab === 'sales' && <>{sales.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Date</th><th>Reference</th><th>Customer</th><th>Qty</th><th>Unit price</th><th>Total</th><th>Status</th></tr></thead><tbody>{sales.map((s, i) => <tr key={`${s.sale_id}-${i}`}><td>{dateLabel(s.created_at)}</td><td className="reference-cell">{s.reference}</td><td>{s.customer_name || 'Walk-in'}</td><td>{s.quantity}</td><td>{money(s.final_unit_price)}</td><td className="amount-cell">{money(s.line_total)}</td><td><StatusPill value={s.status} /></td></tr>)}</tbody></table></div> : <EmptyState title="No sales found" detail={hasFilters ? 'Try changing or resetting filters.' : 'No sales recorded for this product yet.'} />}</>}
+          {historyTab === 'prices' && <>{prices.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Date</th><th>Old price</th><th>New price</th><th>Reason</th><th>Changed by</th></tr></thead><tbody>{prices.map((h, i) => <tr key={`${h.changed_at}-${i}`}><td>{dateLabel(h.changed_at)}</td><td>{money(h.old_selling_price)}</td><td className="amount-cell">{money(h.new_selling_price)}</td><td>{h.reason || '—'}</td><td>{h.changed_by_name || '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="No price changes found" detail={hasFilters ? 'Try changing or resetting filters.' : 'No price changes recorded for this product yet.'} />}</>}
+        </section>
+      </>
+    }
+
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">CATALOGUE & PRICE CONTROL</span><h1>Product catalogue</h1><p>Search products, review availability, update prices, restock purchases, and inspect product history.</p></div><a className="button button-secondary" href="/stock/">Manage stock & add products <span>↗</span></a></div>
+      <label className="search-box wide-search"><span>⌕</span><input value={shopQuery} onChange={(event) => setShopQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void refreshProducts() }} placeholder="Find a product by name or reference..." /><button type="button" onClick={() => void refreshProducts()}>Search</button></label>
+      <section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">LIVE INVENTORY</span><h2>{products.length} products in this view</h2></div><span className="mini-pill">PRICE & HISTORY</span></div>{products.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Product</th><th>Reference</th><th>Location</th><th>On hand</th><th>Cost price</th><th>Selling price</th><th>Actions</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><div className="product-table-name"><ProductVisual product={product} /><strong>{localized(product, 'name', lang)}</strong></div></td><td>{product.reference}</td><td>{localized(product, 'block_name', lang) || '—'}{localized(product, 'subblock_name', lang) ? ` / ${localized(product, 'subblock_name', lang)}` : ''}</td><td><span className={product.quantity <= 5 ? 'quantity-low' : ''}>{product.quantity}</span></td><td>{money(product.purchase_price)}</td><td className="amount-cell">{money(product.price)}</td><td><div className="table-actions"><button type="button" className="primary" onClick={() => openRestock(product)}>+ Stock in</button><button type="button" onClick={() => setProductEditor(product)}>Edit price</button><button type="button" onClick={() => void openProductHistory(product)}>History</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No products match" detail="Try another search or add products from the Stock workspace." action={<a className="text-link" href="/stock/">Open stock management ↗</a>} />}</section>
+      <div className="info-callout"><span>i</span><p>Use <strong>+ Stock in</strong> when you buy/receive products to increase quantity and record it in product history. Product creation and storage locations remain in the Stock app.</p></div>
+    </>
   }
 
   function StaffPOS() {
@@ -1288,16 +1502,208 @@ function App() {
   }
 
   function StaffSales() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">SALES & CASH JOURNAL</span><h1>Sales journal</h1><p>Review every sale, download invoices, collect remaining balances, and register returns.</p></div><button className="button button-primary" type="button" onClick={() => goToStaffView('pos')}>New sale <span>＋</span></button></div><label className="search-box wide-search"><span>⌕</span><input value={saleSearch} onChange={(event) => setSaleSearch(event.target.value)} placeholder="Search by reference, customer, or product..." /><button type="button" onClick={() => void refreshSales()}>Refresh</button></label><section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">ALL TRANSACTIONS</span><h2>{filteredSales.length} sales</h2></div><span className="mini-pill">CASH & OFFLINE</span></div>{filteredSales.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Sale reference</th><th>Customer</th><th>Date</th><th>Fulfilment</th><th>Total</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filteredSales.map((sale) => <tr key={sale.id}><td className="reference-cell">{sale.reference}</td><td>{sale.customer_name || 'Walk-in'}</td><td>{dateLabel(sale.created_at)}</td><td>{sale.fulfillment_method === 'DELIVERY' ? 'Delivery' : 'In store'}</td><td className="amount-cell">{money(sale.total)}</td><td className={Number(sale.balance_due) > 0 ? 'quantity-low' : ''}>{money(sale.balance_due)}</td><td><StatusPill value={sale.status} /></td><td><div className="table-actions"><button type="button" onClick={() => setSaleFocus(sale)}>Details</button><button type="button" onClick={() => void downloadInvoice(sale)}>PDF</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No sales found" detail="Change the search or create a new sale." />}</section></>
+    const customerOptions = Array.from(new Set(sales.map((s) => (s.customer_name || 'Walk-in').trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b))
+    const hasFilters = !!(saleSearch || saleProductRef || saleCustomer || saleStatus || saleFulfillment || salePayment || saleDatePreset !== 'ALL' || saleDateFrom || saleDateTo)
+    const totals = filteredSales.reduce((acc, sale) => {
+      acc.count += 1
+      acc.total += Number(sale.total || 0)
+      acc.paid += Number(sale.amount_paid || 0)
+      acc.due += Number(sale.balance_due || 0)
+      return acc
+    }, { count: 0, total: 0, paid: 0, due: 0 })
+    const resetFilters = () => { setSaleSearch(''); setSaleProductRef(''); setSaleCustomer(''); setSaleStatus(''); setSaleFulfillment(''); setSalePayment(''); setSaleDatePreset('ALL'); setSaleDateFrom(''); setSaleDateTo('') }
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">SALES & CASH JOURNAL</span><h1>Sales journal</h1><p>Review every sale, download invoices, collect remaining balances, and register returns.</p></div><button className="button button-secondary" type="button" onClick={() => void refreshSales()}>Refresh</button></div>
+
+      <section className="panel-card journal-filters">
+        <div className="panel-title-row"><div><span className="panel-kicker">FILTERS</span><h2>Filter journal</h2></div>{hasFilters && <button className="text-button" type="button" onClick={resetFilters}>Reset filters</button>}</div>
+        <div className="journal-filter-grid">
+          <label className="field-label">Search<input value={saleSearch} onChange={(event) => setSaleSearch(event.target.value)} placeholder="Reference, customer, product..." /></label>
+          <label className="field-label">Product reference<input value={saleProductRef} onChange={(event) => setSaleProductRef(event.target.value)} placeholder="e.g. SKU / reference" /></label>
+          <label className="field-label">Customer<select value={saleCustomer} onChange={(event) => setSaleCustomer(event.target.value)}><option value="">All customers</option>{customerOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+          <label className="field-label">Date range<select value={saleDatePreset} onChange={(event) => setSaleDatePreset(event.target.value as 'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM')}>
+            <option value="ALL">All time</option>
+            <option value="TODAY">Today</option>
+            <option value="LAST_7">Last 7 days</option>
+            <option value="LAST_30">Last 30 days</option>
+            <option value="CUSTOM">Custom range</option>
+          </select></label>
+          {saleDatePreset === 'CUSTOM' && <label className="field-label">From<input type="date" value={saleDateFrom} onChange={(event) => setSaleDateFrom(event.target.value)} /></label>}
+          {saleDatePreset === 'CUSTOM' && <label className="field-label">To<input type="date" value={saleDateTo} onChange={(event) => setSaleDateTo(event.target.value)} /></label>}
+          <label className="field-label">Status<select value={saleStatus} onChange={(event) => setSaleStatus(event.target.value)}><option value="">All statuses</option><option value="COMPLETED">Completed</option><option value="PARTIALLY_PAID">Partially paid</option><option value="PENDING_PAYMENT">Pending payment</option><option value="CANCELLED">Cancelled</option><option value="RETURNED">Returned</option></select></label>
+          <label className="field-label">Fulfilment<select value={saleFulfillment} onChange={(event) => setSaleFulfillment(event.target.value)}><option value="">All</option><option value="IN_STORE">In store</option><option value="DELIVERY">Delivery</option></select></label>
+          <label className="field-label">Payment<select value={salePayment} onChange={(event) => setSalePayment(event.target.value)}><option value="">All</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid / balance due</option></select></label>
+        </div>
+      </section>
+
+      <section className="journal-summary-grid" aria-label="Journal totals">
+        <div className="journal-summary-card"><span className="journal-summary-label">Matching sales</span><strong>{totals.count}</strong><small>{hasFilters ? 'Current filter result' : 'All recorded sales'}</small></div>
+        <div className="journal-summary-card"><span className="journal-summary-label">Sales total</span><strong>{money(totals.total)}</strong><small>Total value of matching sales</small></div>
+        <div className="journal-summary-card is-earned"><span className="journal-summary-label">Collected / earned</span><strong>{money(totals.paid)}</strong><small>Cash collected for matching sales</small></div>
+        <div className="journal-summary-card"><span className="journal-summary-label">Balance due</span><strong className={totals.due > 0 ? 'quantity-low' : ''}>{money(totals.due)}</strong><small>Remaining unpaid amount</small></div>
+      </section>
+
+      <section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">ALL TRANSACTIONS</span><h2>{filteredSales.length} sale{filteredSales.length === 1 ? '' : 's'}</h2></div><span className="mini-pill">{hasFilters ? 'FILTERED' : 'CASH & OFFLINE'}</span></div>{filteredSales.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Sale reference</th><th>Customer</th><th>Date</th><th>Fulfilment</th><th>Total</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filteredSales.map((sale) => <tr key={sale.id}><td className="reference-cell">{sale.reference}</td><td>{sale.customer_name || 'Walk-in'}</td><td>{dateLabel(sale.created_at)}</td><td>{sale.fulfillment_method === 'DELIVERY' ? 'Delivery' : 'In store'}</td><td className="amount-cell">{money(sale.total)}</td><td className={Number(sale.balance_due) > 0 ? 'quantity-low' : ''}>{money(sale.balance_due)}</td><td><StatusPill value={sale.status} /></td><td><div className="table-actions"><button type="button" onClick={() => setSaleFocus(sale)}>Details</button><button type="button" onClick={() => void downloadInvoice(sale)}>PDF</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No sales found" detail={hasFilters ? "Try changing or resetting the filters." : "No sales recorded yet."} />}</section>
+    </>
   }
 
   function StaffDeliveries() {
     const deliveryStatuses = ['PENDING', 'READY', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'RETURNED', 'FAILED']
-    return <><div className="page-heading-row"><div><span className="page-kicker">FULFILMENT CONTROL</span><h1>Delivery tracking</h1><p>Follow every parcel until it is delivered or returned. Returned parcels are added back to stock automatically.</p></div><span className="delivery-counter"><b>{deliveries.length}</b> awaiting closure</span></div>{deliveries.length ? <div className="delivery-board">{deliveries.map((sale) => <article className="delivery-card" key={sale.id}><div className="delivery-card-header"><div><span className="panel-kicker">{sale.reference}</span><h3>{sale.delivery?.recipient_name}</h3><p>{sale.delivery?.phone}</p></div><StatusPill value={sale.delivery?.status || 'PENDING'} /></div><div className="delivery-address"><span>⌖</span><p>{sale.delivery?.address_line}<br />{sale.delivery?.city}, {sale.delivery?.wilaya}</p></div><div className="delivery-facts"><div><small>Order total</small><strong>{money(sale.total)}</strong></div><div><small>Carrier</small><strong>{sale.delivery?.provider_display || '—'}</strong></div><div><small>Tracking</small><strong>{sale.delivery?.tracking_number || 'Not assigned'}</strong></div></div><div className="delivery-items">{sale.items.map((item) => <span key={item.id}>{item.quantity} × {localized(item, 'product_name', lang)}</span>)}</div><div className="delivery-actions"><label className="field-label">Update status<select value={sale.delivery?.status || 'PENDING'} onChange={(event) => void updateDelivery(sale, event.target.value)}>{deliveryStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}</select></label><button className="return-button" type="button" onClick={() => void updateDelivery(sale, 'RETURNED')}>Mark as returned ↶</button></div><p className="delivery-explainer">Mark <b>Delivered</b> when the customer has received the parcel. Mark <b>Returned</b> only when the products are back at the store.</p></article>)}</div> : <EmptyState title="No deliveries awaiting closure" detail="New delivery sales appear here until they are delivered, returned, or cancelled." />}</>
+    const focused = deliveryFocus ? (deliveries.find((d) => d.id === deliveryFocus.id) ?? deliveryFocus) : null
+    const q = deliveryQuery.trim().toLowerCase()
+    const filtered = deliveries.filter((sale) => {
+      const d = sale.delivery
+      if (deliveryStatusFilter && (d?.status || '') !== deliveryStatusFilter) return false
+      if (deliveryProvider && (d?.provider || '') !== deliveryProvider) return false
+      if (q) {
+        const hay = `${sale.reference} ${sale.customer_name || ''} ${d?.recipient_name || ''} ${d?.phone || ''} ${d?.address_line || ''} ${d?.city || ''} ${d?.wilaya || ''} ${d?.tracking_number || ''} ${sale.items.map((i:any)=>`${i.product_name||''} ${i.product_reference||''}`).join(' ')}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+    const hasFilters = !!(q || deliveryStatusFilter || deliveryProvider)
+
+    if (focused) {
+      const d = focused.delivery
+      return <>
+        <div className="page-heading-row">
+          <div><span className="page-kicker">DELIVERY DETAILS</span><h1>{focused.reference}</h1><p>{d?.recipient_name || focused.customer_name || 'Customer'} · {d?.phone || 'No phone'}</p></div>
+          <div className="page-heading-actions"><button className="button button-secondary" type="button" onClick={() => setDeliveryFocus(null)}>← Back to deliveries</button></div>
+        </div>
+
+        <section className="journal-summary-grid" aria-label="Delivery summary">
+          <div className="journal-summary-card"><span className="journal-summary-label">Status</span><strong style={{fontSize:'18px'}}>{(d?.status || 'PENDING').replaceAll('_',' ')}</strong><small>Current delivery status</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Order total</span><strong>{money(focused.total)}</strong><small>{focused.items.length} item(s)</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Carrier</span><strong style={{fontSize:'18px'}}>{d?.provider_display || d?.provider || '—'}</strong><small>Delivery provider</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Tracking</span><strong style={{fontSize:'16px'}}>{d?.tracking_number || 'Not assigned'}</strong><small>Tracking number</small></div>
+        </section>
+
+        <div className="delivery-detail-layout">
+          <section className="panel-card">
+            <div className="panel-title-row"><div><span className="panel-kicker">RECIPIENT & ADDRESS</span><h2>Delivery information</h2></div><StatusPill value={d?.status || 'PENDING'} /></div>
+            <div className="delivery-detail-grid">
+              <div><small>Recipient</small><strong>{d?.recipient_name || '—'}</strong></div>
+              <div><small>Phone</small><strong>{d?.phone || '—'}</strong></div>
+              <div><small>Address</small><strong>{d?.address_line || '—'}</strong></div>
+              <div><small>City / Wilaya</small><strong>{[d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</strong></div>
+              <div><small>Carrier</small><strong>{d?.provider_display || d?.provider || '—'}</strong></div>
+              <div><small>Tracking number</small><strong>{d?.tracking_number || 'Not assigned'}</strong></div>
+            </div>
+          </section>
+
+          <section className="panel-card">
+            <div className="panel-title-row"><div><span className="panel-kicker">ACTIONS</span><h2>Update delivery</h2></div></div>
+            <label className="field-label">Status<select value={d?.status || 'PENDING'} onChange={(event) => void updateDelivery(focused, event.target.value)}>{deliveryStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}</select></label>
+            <div className="delivery-detail-actions">
+              <button className="button button-secondary" type="button" onClick={() => void updateDelivery(focused, 'DELIVERED')}>Mark delivered</button>
+              <button className="return-button" type="button" onClick={() => void updateDelivery(focused, 'RETURNED')}>Mark as returned ↶</button>
+            </div>
+            <p className="form-hint">Mark <b>Delivered</b> when the customer received the parcel. Mark <b>Returned</b> only when products are back in store (stock is restored automatically).</p>
+          </section>
+        </div>
+
+        <section className="panel-card table-panel">
+          <div className="panel-title-row"><div><span className="panel-kicker">ORDER ITEMS</span><h2>Items in this delivery</h2></div></div>
+          <div className="table-scroll"><table className="data-table"><thead><tr><th>Product</th><th>Reference</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead><tbody>{focused.items.map((item) => <tr key={item.id}><td><strong>{localized(item, 'product_name', lang) || item.product_name}</strong></td><td>{item.product_reference || '—'}</td><td>{item.quantity}</td><td>{money(item.final_unit_price)}</td><td className="amount-cell">{money(item.line_total)}</td></tr>)}</tbody></table></div>
+        </section>
+      </>
+    }
+
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">FULFILMENT CONTROL</span><h1>Delivery tracking</h1><p>Follow every parcel until it is delivered or returned. Returned parcels are added back to stock automatically.</p></div><span className="delivery-counter"><b>{deliveries.length}</b> awaiting closure</span></div>
+
+      <section className="panel-card journal-filters">
+        <div className="panel-title-row"><div><span className="panel-kicker">FILTERS</span><h2>Filter deliveries</h2></div>{hasFilters && <button className="text-button" type="button" onClick={() => { setDeliveryQuery(''); setDeliveryStatusFilter(''); setDeliveryProvider('') }}>Reset filters</button>}</div>
+        <div className="journal-filter-grid">
+          <label className="field-label">Search<input value={deliveryQuery} onChange={(e) => setDeliveryQuery(e.target.value)} placeholder="Reference, customer, recipient, address, tracking..." /></label>
+          <label className="field-label">Status<select value={deliveryStatusFilter} onChange={(e) => setDeliveryStatusFilter(e.target.value)}><option value="">All statuses</option>{deliveryStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}</select></label>
+          <label className="field-label">Carrier<select value={deliveryProvider} onChange={(e) => setDeliveryProvider(e.target.value)}><option value="">All carriers</option><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other</option></select></label>
+        </div>
+      </section>
+
+      <section className="panel-card table-panel">
+        <div className="panel-title-row"><div><span className="panel-kicker">DELIVERIES</span><h2>{filtered.length} deliver{filtered.length === 1 ? 'y' : 'ies'}</h2></div><span className="mini-pill">{hasFilters ? 'FILTERED' : 'AWAITING CLOSURE'}</span></div>
+        {filtered.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Recipient</th><th>Phone</th><th>Address</th><th>Carrier</th><th>Tracking</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map((sale) => { const d = sale.delivery; return <tr key={sale.id} className="clickable-row" onClick={() => setDeliveryFocus(sale)}><td className="reference-cell">{sale.reference}</td><td><strong>{d?.recipient_name || sale.customer_name || '—'}</strong></td><td>{d?.phone || '—'}</td><td>{[d?.address_line, d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</td><td>{d?.provider_display || d?.provider || '—'}</td><td>{d?.tracking_number || '—'}</td><td className="amount-cell">{money(sale.total)}</td><td><StatusPill value={d?.status || 'PENDING'} /></td><td><div className="table-actions"><button type="button" onClick={(e) => { e.stopPropagation(); setDeliveryFocus(sale) }}>Open</button></div></td></tr> })}</tbody></table></div> : <EmptyState title={hasFilters ? "No deliveries match" : "No deliveries awaiting closure"} detail={hasFilters ? "Try changing or resetting filters." : "New delivery sales appear here until they are delivered, returned, or cancelled."} />}
+      </section>
+    </>
   }
 
   function StaffCustomers() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">CUSTOMER RELATIONSHIPS</span><h1>Customers</h1><p>Create customer accounts, review their purchase history, and understand what they buy.</p></div><button className="button button-primary" type="button" onClick={() => setCustomerCreateOpen(true)}>Add customer <span>＋</span></button></div><label className="search-box wide-search"><span>⌕</span><input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void refreshCustomers() }} placeholder="Search name, email, phone, or company..." /><button type="button" onClick={() => void refreshCustomers()}>Search</button></label><section className="customer-grid">{filteredCustomers.map((customer) => <article className="customer-card" key={customer.id}><div className="customer-card-top"><div className="customer-avatar">{initials(normalName(customer))}</div><span className="customer-type">{customer.customer_type === 'COMPANY' ? 'COMPANY' : 'INDIVIDUAL'}</span></div><h3>{normalName(customer)}</h3><p>{customer.email}</p><p>{customer.phone}</p><div className="customer-card-bottom"><span>@{customer.username}</span><button type="button" onClick={() => void openCustomerHistory(customer)}>View history ↗</button></div></article>)}</section>{!filteredCustomers.length && <EmptyState title="No customers found" detail="Create a customer account or change your search." />}</>
+    if (customerHistory) {
+      const c = customerHistory.customer
+      const h = customerHistory.history
+      const inDateRange = (value: string) => {
+        if (customerHistoryDatePreset === 'ALL') return true
+        const d = new Date(value)
+        if (Number.isNaN(d.getTime())) return false
+        const now = new Date()
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        if (customerHistoryDatePreset === 'TODAY') return d >= start
+        if (customerHistoryDatePreset === 'LAST_7') { const f = new Date(start); f.setDate(f.getDate() - 6); return d >= f }
+        if (customerHistoryDatePreset === 'LAST_30') { const f = new Date(start); f.setDate(f.getDate() - 29); return d >= f }
+        if (customerHistoryDatePreset === 'CUSTOM') {
+          if (customerHistoryDateFrom && d < new Date(`${customerHistoryDateFrom}T00:00:00`)) return false
+          if (customerHistoryDateTo && d > new Date(`${customerHistoryDateTo}T23:59:59.999`)) return false
+          return true
+        }
+        return true
+      }
+      const q = customerHistoryQuery.trim().toLowerCase()
+      const salesRows = h.sales.filter((sale) => {
+        if (customerHistoryStatus && sale.status !== customerHistoryStatus) return false
+        if (!inDateRange(sale.created_at)) return false
+        if (q) {
+          const hay = `${sale.reference} ${sale.status} ${sale.items.map((i:any)=>`${i.product_name||''} ${i.product_reference||''}`).join(' ')}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      const hasFilters = !!(q || customerHistoryStatus || customerHistoryDatePreset !== 'ALL' || customerHistoryDateFrom || customerHistoryDateTo)
+      const reset = () => { setCustomerHistoryQuery(''); setCustomerHistoryStatus(''); setCustomerHistoryDatePreset('ALL'); setCustomerHistoryDateFrom(''); setCustomerHistoryDateTo('') }
+      return <>
+        <div className="page-heading-row">
+          <div><span className="page-kicker">CUSTOMER HISTORY</span><h1>{normalName(c)}</h1><p>{c.email || 'No email'} · {c.phone || 'No phone'} · @{c.username}</p></div>
+          <div className="page-heading-actions"><button className="button button-secondary" type="button" onClick={() => setCustomerHistory(null)}>← Back to customers</button></div>
+        </div>
+
+        <section className="journal-summary-grid" aria-label="Customer summary">
+          <div className="journal-summary-card"><span className="journal-summary-label">Purchases</span><strong>{h.summary.sale_count}</strong><small>{h.summary.active_count} active / {h.summary.returned_count} returned</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Total value</span><strong>{money(h.summary.total_value)}</strong><small>Total purchased value</small></div>
+          <div className="journal-summary-card is-earned"><span className="journal-summary-label">Total paid</span><strong>{money(h.summary.total_paid)}</strong><small>Collected from customer</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Outstanding</span><strong className={Number(h.summary.outstanding) > 0 ? 'quantity-low' : ''}>{money(h.summary.outstanding)}</strong><small>Balance due</small></div>
+        </section>
+
+        <section className="panel-card journal-filters">
+          <div className="panel-title-row"><div><span className="panel-kicker">HISTORY FILTERS</span><h2>Filter purchases</h2></div>{hasFilters && <button className="text-button" type="button" onClick={reset}>Reset filters</button>}</div>
+          <div className="journal-filter-grid">
+            <label className="field-label">Search<input value={customerHistoryQuery} onChange={(e) => setCustomerHistoryQuery(e.target.value)} placeholder="Reference, product..." /></label>
+            <label className="field-label">Status<select value={customerHistoryStatus} onChange={(e) => setCustomerHistoryStatus(e.target.value)}><option value="">All statuses</option><option value="COMPLETED">Completed</option><option value="PARTIALLY_PAID">Partially paid</option><option value="PENDING_PAYMENT">Pending payment</option><option value="CANCELLED">Cancelled</option><option value="RETURNED">Returned</option></select></label>
+            <label className="field-label">Date range<select value={customerHistoryDatePreset} onChange={(e) => setCustomerHistoryDatePreset(e.target.value as any)}><option value="ALL">All time</option><option value="TODAY">Today</option><option value="LAST_7">Last 7 days</option><option value="LAST_30">Last 30 days</option><option value="CUSTOM">Custom range</option></select></label>
+            {customerHistoryDatePreset === 'CUSTOM' && <label className="field-label">From<input type="date" value={customerHistoryDateFrom} onChange={(e) => setCustomerHistoryDateFrom(e.target.value)} /></label>}
+            {customerHistoryDatePreset === 'CUSTOM' && <label className="field-label">To<input type="date" value={customerHistoryDateTo} onChange={(e) => setCustomerHistoryDateTo(e.target.value)} /></label>}
+          </div>
+        </section>
+
+        <div className="history-tabs">
+          <button type="button" className={`history-tab${customerHistoryTab === 'sales' ? ' active' : ''}`} onClick={() => setCustomerHistoryTab('sales')}>Purchase history <span>{salesRows.length}</span></button>
+          <button type="button" className={`history-tab${customerHistoryTab === 'products' ? ' active' : ''}`} onClick={() => setCustomerHistoryTab('products')}>Top products <span>{h.top_products.length}</span></button>
+        </div>
+
+        <section className="panel-card table-panel">
+          {customerHistoryTab === 'sales' && <>{salesRows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Date</th><th>Reference</th><th>Items</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>{salesRows.map((sale) => <tr key={sale.id}><td>{dateLabel(sale.created_at)}</td><td className="reference-cell">{sale.reference}</td><td>{sale.items.map((i:any)=>`${i.quantity}× ${localized(i,'product_name',lang) || i.product_name}`).join(', ')}</td><td className="amount-cell">{money(sale.total)}</td><td>{money(sale.amount_paid)}</td><td className={Number(sale.balance_due) > 0 ? 'quantity-low' : ''}>{money(sale.balance_due)}</td><td><StatusPill value={sale.status} /></td></tr>)}</tbody></table></div> : <EmptyState title="No purchases found" detail={hasFilters ? 'Try changing or resetting filters.' : 'No sales for this customer yet.'} />}</>}
+          {customerHistoryTab === 'products' && <>{h.top_products.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Product</th><th>Reference</th><th>Units bought</th><th>Total spend</th></tr></thead><tbody>{h.top_products.map((p) => <tr key={p.product_reference}><td><strong>{localized(p as any, 'product_name', lang) || p.product_name}</strong></td><td>{p.product_reference}</td><td>{p.units}</td><td className="amount-cell">{money(p.spend)}</td></tr>)}</tbody></table></div> : <EmptyState title="No products" detail="No purchase product data yet." />}</>}
+        </section>
+      </>
+    }
+
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">CUSTOMER RELATIONSHIPS</span><h1>Customers</h1><p>Create customer accounts, review their purchase history, and understand what they buy.</p></div><button className="button button-primary" type="button" onClick={() => setCustomerCreateOpen(true)}>Add customer <span>＋</span></button></div>
+      <label className="search-box wide-search"><span>⌕</span><input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void refreshCustomers() }} placeholder="Search name, email, phone, or company..." /><button type="button" onClick={() => void refreshCustomers()}>Search</button></label>
+      <section className="panel-card table-panel">
+        <div className="panel-title-row"><div><span className="panel-kicker">CUSTOMER LIST</span><h2>{filteredCustomers.length} customer{filteredCustomers.length === 1 ? '' : 's'}</h2></div></div>
+        {filteredCustomers.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Customer</th><th>Type</th><th>Email</th><th>Phone</th><th>Username</th><th>Actions</th></tr></thead><tbody>{filteredCustomers.map((customer) => <tr key={customer.id}><td><div className="customer-table-name"><span className="customer-avatar small">{initials(normalName(customer))}</span><strong>{normalName(customer)}</strong></div></td><td>{customer.customer_type === 'COMPANY' ? 'Company' : 'Individual'}</td><td>{customer.email || '—'}</td><td>{customer.phone || '—'}</td><td>@{customer.username}</td><td><div className="table-actions"><button type="button" onClick={() => void openCustomerHistory(customer)}>View history</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No customers found" detail="Create a customer account or change your search." />}
+      </section>
+    </>
   }
 
   function StaffProformas() {
@@ -1722,8 +2128,24 @@ function App() {
       <SiteFooter lang={lang} />
       {authOpen && AuthDialog()}
       {productEditor && <Modal title="Update product pricing" subtitle={`${localized(productEditor, 'name', lang)} · ${productEditor.reference}`} onClose={() => setProductEditor(null)}><form className="stack-form" onSubmit={(event) => void saveProductPrice(event)}><label className="field-label">Purchase price (DA)<input type="number" min="0" step="0.01" name="purchase_price" defaultValue={productEditor.purchase_price ?? 0} required /></label><label className="field-label">Selling price (DA)<input type="number" min="0" step="0.01" name="price" defaultValue={productEditor.price} required /></label><label className="field-label">Reason for price change<input name="price_change_reason" placeholder="Supplier update, promotion, correction..." /></label><button className="button button-primary full-button" type="submit">Save price changes <span>✓</span></button></form></Modal>}
-      {productHistory && <Modal title="Product history" subtitle={`${localized(productHistory.product, 'name', lang)} · ${productHistory.product.reference}`} onClose={() => setProductHistory(null)} wide><div className="history-metrics"><div><small>Units sold</small><strong>{productHistory.summary.units_sold}</strong></div><div><small>Revenue</small><strong>{money(productHistory.summary.revenue)}</strong></div><div><small>Stock on hand</small><strong>{productHistory.summary.stock_on_hand}</strong></div></div><h3 className="modal-section-title">Recent sales</h3>{productHistory.sales.length ? productHistory.sales.slice(0, 8).map((item) => <div className="history-row" key={`${item.sale_id}-${item.quantity}`}><span><strong>{item.reference}</strong><small>{item.customer_name} · {dateLabel(item.created_at)}</small></span><span>{item.quantity} units · {money(item.line_total)}</span></div>) : <p className="muted-copy">No sales recorded for this product.</p>}<h3 className="modal-section-title">Price history</h3>{productHistory.price_history.length ? productHistory.price_history.slice(0, 6).map((item) => <div className="history-row" key={`${item.changed_at}-${item.reason}`}><span><strong>{money(item.old_selling_price)} → {money(item.new_selling_price)}</strong><small>{item.reason || 'No reason supplied'} · {item.changed_by_name}</small></span><span>{dateLabel(item.changed_at)}</span></div>) : <p className="muted-copy">No price changes recorded.</p>}<h3 className="modal-section-title">Stock movements</h3>{productHistory.stock_movements.slice(0, 6).map((item) => <div className="history-row" key={item.id}><span><strong>{item.action_type} · {item.quantity} units</strong><small>{item.note || 'No note'} · {item.user}</small></span><span>{dateLabel(item.update_date)}</span></div>)}</Modal>}
-      {customerHistory && <Modal title="Customer history" subtitle={normalName(customerHistory.customer)} onClose={() => setCustomerHistory(null)} wide><div className="history-metrics"><div><small>Total purchases</small><strong>{customerHistory.history.summary.sale_count}</strong></div><div><small>Value</small><strong>{money(customerHistory.history.summary.total_value)}</strong></div><div><small>Outstanding</small><strong>{money(customerHistory.history.summary.outstanding)}</strong></div><div><small>Returned</small><strong>{customerHistory.history.summary.returned_count}</strong></div></div><div className="customer-history-contact"><span>{customerHistory.customer.email}</span><span>{customerHistory.customer.phone}</span><span>@{customerHistory.customer.username}</span></div><h3 className="modal-section-title">Purchase history</h3>{customerHistory.history.sales.length ? customerHistory.history.sales.slice(0, 12).map((sale) => <div className="history-row" key={sale.id}><span><strong>{sale.reference} · {money(sale.total)}</strong><small>{dateLabel(sale.created_at)} · {sale.items.map((item) => `${item.quantity}× ${localized(item, 'product_name', lang)}`).join(', ')}</small></span><StatusPill value={sale.status} /></div>) : <p className="muted-copy">No sales for this customer yet.</p>}<h3 className="modal-section-title">Frequently purchased</h3>{customerHistory.history.top_products.map((product) => <div className="history-row" key={product.product_reference}><span><strong>{localized(product, 'product_name', lang)}</strong><small>{product.product_reference}</small></span><span>{product.units} units · {money(product.spend)}</span></div>)}</Modal>}
+      {restockProduct && <Modal title="Stock in / purchase received" subtitle={`${localized(restockProduct, 'name', lang)} · ${restockProduct.reference}`} onClose={() => { if (!restockSaving) setRestockProduct(null) }}>
+        <form className="modal-form" onSubmit={(event) => void submitRestock(event)}>
+          <div className="restock-summary">
+            <div><small>Current stock</small><strong>{restockProduct.quantity} units</strong></div>
+            <div><small>After restock</small><strong>{restockProduct.quantity + (Number.isFinite(Number(restockQty)) && Number(restockQty) > 0 ? Math.floor(Number(restockQty)) : 0)} units</strong></div>
+          </div>
+          {restockError && <p className="form-error">{restockError}</p>}
+          <label className="field-label">Quantity bought / received<input type="number" min="1" step="1" required value={restockQty} onChange={(event) => setRestockQty(event.target.value)} placeholder="e.g. 10" /></label>
+          <label className="field-label">Note (optional)<textarea rows={3} value={restockNote} onChange={(event) => setRestockNote(event.target.value)} placeholder="Supplier, invoice, or note..." /></label>
+          <div className="modal-actions">
+            <button className="button button-secondary" type="button" onClick={() => setRestockProduct(null)} disabled={restockSaving}>Cancel</button>
+            <button className="button button-primary" type="submit" disabled={restockSaving}>{restockSaving ? 'Saving...' : 'Add to stock'}</button>
+          </div>
+          <p className="form-hint">This creates a Stock In record and updates product history.</p>
+        </form>
+      </Modal>}
+
+
       {saleFocus && <Modal title={`Sale ${saleFocus.reference}`} subtitle={`${saleFocus.customer_name || 'Walk-in customer'} · ${dateTimeLabel(saleFocus.created_at)}`} onClose={() => setSaleFocus(null)} wide><div className="sale-detail-summary"><div><small>Sale total</small><strong>{money(saleFocus.total)}</strong></div><div><small>Paid</small><strong>{money(saleFocus.amount_paid)}</strong></div><div><small>Balance due</small><strong>{money(saleFocus.balance_due)}</strong></div><div><small>Status</small><StatusPill value={saleFocus.status} /></div></div><h3 className="modal-section-title">Items</h3>{saleFocus.items.map((item) => <div className="history-row" key={item.id}><span><strong>{localized(item, 'product_name', lang)}</strong><small>{item.product_reference} · {item.quantity} × {money(item.final_unit_price)}</small></span><b>{money(item.line_total)}</b></div>)}{saleFocus.delivery && <><h3 className="modal-section-title">Delivery</h3><div className="delivery-detail-card"><span>{saleFocus.delivery.recipient_name} · {saleFocus.delivery.phone}</span><span>{saleFocus.delivery.address_line}, {saleFocus.delivery.city}, {saleFocus.delivery.wilaya}</span><StatusPill value={saleFocus.delivery.status} /></div></>}<h3 className="modal-section-title">Cash payments</h3>{saleFocus.payments.map((payment) => <div className="history-row" key={payment.id}><span><strong>{money(payment.amount)}</strong><small>{payment.note || 'Cash received'} · {dateTimeLabel(payment.received_at)}</small></span></div>)}{Number(saleFocus.balance_due) > 0 && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <form className="payment-capture-form" onSubmit={(event) => void recordPayment(event)}><h3>Record cash received</h3><label className="field-label">Amount (DA)<input name="amount" type="number" min="0.01" max={saleFocus.balance_due} step="0.01" required /></label><label className="field-label">Note<input name="note" placeholder="Cash payment / instalment..." /></label><button className="button button-primary" type="submit">Save payment <span>✓</span></button></form>}<div className="modal-action-row"><button className="button button-secondary" type="button" onClick={() => void downloadInvoice(saleFocus)}>Download invoice PDF ↓</button>{role === 'staff' && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <button className="return-button" type="button" onClick={() => void returnSale(saleFocus)}>Register return ↶</button>}</div></Modal>}
       {customerCreateOpen && <Modal title="Create customer account" subtitle="The customer can use these details to sign in to the store." onClose={() => setCustomerCreateOpen(false)}><form className="stack-form" onSubmit={(event) => void createCustomer(event)}><div className="form-two-col"><label className="field-label">First name<input name="first_name" required /></label><label className="field-label">Last name<input name="last_name" required /></label></div><label className="field-label">Username<input name="username" required /></label><label className="field-label">Email<input name="email" type="email" required /></label><label className="field-label">Phone number<input name="phone" required /></label><label className="field-label">Customer type<select name="customer_type"><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option></select></label><label className="field-label">Company name<input name="company_name" /></label><label className="field-label">Temporary password<input name="password" type="password" minLength={8} required /></label><button className="button button-primary full-button" type="submit">Create customer <span>✓</span></button></form></Modal>}
       {proformaCreateOpen && <Modal title="Create proforma" subtitle="Select the customer and the products to include in the quotation." onClose={() => setProformaCreateOpen(false)} wide><div className="proforma-builder"><label className="field-label">Customer<select value={proformaCustomer} onChange={(event) => setProformaCustomer(event.target.value)}><option value="">Choose customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)}</option>)}</select></label><label className="field-label">Add products<select defaultValue="" onChange={(event) => { const product = products.find((item) => String(item.id) === event.target.value); if (product && !proformaLines.some((line) => line.product.id === product.id)) setProformaLines((current) => [...current, { product, quantity: 1, finalPrice: String(product.price), discountReason: '' }]); event.currentTarget.value = '' }}><option value="">Choose a product to add</option>{products.map((product) => <option value={product.id} key={product.id}>{localized(product, 'name', lang)} · {product.reference}</option>)}</select></label><div className="pos-line-list">{proformaLines.map((line) => <div className="pos-line" key={line.product.id}><div><strong>{localized(line.product, 'name', lang)}</strong><small>{line.product.reference}</small></div><div className="pos-line-controls"><label>Qty<input type="number" min="1" max={line.product.quantity} value={line.quantity} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, quantity: Math.max(1, Number(event.target.value)) } : item))} /></label><label>Agreed price<input type="number" min="0" step="0.01" value={line.finalPrice} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, finalPrice: event.target.value } : item))} /></label><button type="button" onClick={() => setProformaLines((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div></div>)}</div><form className="stack-form" onSubmit={(event) => void createProforma(event)}>
