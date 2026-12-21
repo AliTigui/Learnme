@@ -24,6 +24,7 @@ function formatPrice(value: string | number): string {
 
 function StockWorkspace() {
   const { lang } = useI18n();
+  const [view, setView] = useState<'stock' | 'locations' | 'categories'>('stock');
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [subblocks, setSubblocks] = useState<SubBlock[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
@@ -142,6 +143,7 @@ function StockWorkspace() {
     const next = blockId !== null && selectedBlock === blockId ? null : blockId;
     setSelectedBlock(next);
     setSelectedSubblock(null);
+    setView('stock');
   }
 
   function startCreate() {
@@ -257,8 +259,14 @@ function StockWorkspace() {
     <div className="stock-app-shell">
       <aside className="sidebar">
         <div className="sidebar-section-label">WORKSPACE</div>
-        <button className="sidebar-link sidebar-link-active" type="button">
+        <button className={`sidebar-link ${view === 'stock' ? 'sidebar-link-active' : ''}`} type="button" onClick={() => setView('stock')}>
           <span className="nav-icon">▦</span> Stock overview
+        </button>
+        <button className={`sidebar-link ${view === 'locations' ? 'sidebar-link-active' : ''}`} type="button" onClick={() => setView('locations')}>
+          <span className="nav-icon">⌖</span> Locations
+        </button>
+        <button className={`sidebar-link ${view === 'categories' ? 'sidebar-link-active' : ''}`} type="button" onClick={() => setView('categories')}>
+          <span className="nav-icon">▣</span> Categories
         </button>
 
         <div className="sidebar-section-label">OTHER WORKSPACES</div>
@@ -301,7 +309,7 @@ function StockWorkspace() {
                     <button
                       type="button"
                       className={`subblock-link ${selectedSubblock === null ? "subblock-link-selected" : ""}`}
-                      onClick={() => setSelectedSubblock(null)}
+                      onClick={() => { setSelectedSubblock(null); setView('stock'); }}
                     >
                       All in {localized(block, "name", lang)}
                     </button>
@@ -310,7 +318,7 @@ function StockWorkspace() {
                         type="button"
                         key={subblock.id}
                         className={`subblock-link ${selectedSubblock === subblock.id ? "subblock-link-selected" : ""}`}
-                        onClick={() => setSelectedSubblock(subblock.id)}
+                        onClick={() => { setSelectedSubblock(subblock.id); setView('stock'); }}
                       >
                         <span className="subblock-dot" />
                         <span>{localized(subblock, "name", lang)}</span>
@@ -341,14 +349,18 @@ function StockWorkspace() {
           <section className="page-heading">
             <div>
               <span className="eyebrow">INVENTORY MANAGEMENT</span>
-              <h1>Stock overview</h1>
-              <p>Manage your products and organize your storage locations.</p>
+              <h1>{view === 'stock' ? 'Stock overview' : view === 'locations' ? 'Locations' : 'Categories'}</h1>
+              <p>{view === 'stock' ? 'Manage your products and organize your storage locations.' : view === 'locations' ? 'Manage blocks and subblocks. Use the left sidebar to filter products by location.' : 'Manage product categories and subcategories.'}</p>
             </div>
-            <button className="button button-primary add-product-button" type="button" onClick={startCreate}>
+            {view === 'stock' && <button className="button button-primary add-product-button" type="button" onClick={startCreate}>
               <span className="button-plus">＋</span> Add product
-            </button>
+            </button>}
           </section>
 
+          {view === 'locations' && <Locations blocks={blocks} subblocks={subblocks} refresh={loadDirectory} page />}
+          {view === 'categories' && <ProductCategories categories={categories} refresh={loadDirectory} page />}
+
+          {view === 'stock' && <>
           <section className="summary-grid" aria-label="Product summary">
             <div className="summary-card summary-card-primary">
               <div className="summary-topline"><span>PRODUCTS IN VIEW</span><span className="summary-icon">▤</span></div>
@@ -371,72 +383,6 @@ function StockWorkspace() {
               <small>Blocks / subblocks</small>
             </div>
           </section>
-
-          <div className="manager-toolbar">
-            <Locations blocks={blocks} subblocks={subblocks} refresh={loadDirectory} />
-            <ProductCategories categories={categories} refresh={loadDirectory} />
-          </div>
-          {blocks.length > 0 && (
-            <section className="storage-panel" aria-label="Storage map">
-              <div className="storage-head">
-                <div>
-                  <span className="eyebrow">STORAGE MAP</span>
-                  <h2>Browse by location</h2>
-                  <p>Open a block to see its subblocks. Click the same block again to close it.</p>
-                </div>
-                <button type="button" className="storage-reset" onClick={() => chooseBlock(null)} disabled={selectedBlock === null}>
-                  Reset filter
-                </button>
-              </div>
-              <div className="storage-grid">
-                {blocks.map((block) => {
-                  const blockSubblocks = subblocks.filter((item) => item.block === block.id);
-                  const isSelected = selectedBlock === block.id;
-                  return (
-                    <article className={`storage-card ${isSelected ? "storage-card-active" : ""}`} key={block.id}>
-                      <button
-                        type="button"
-                        className="storage-card-head"
-                        onClick={() => chooseBlock(block.id)}
-                        aria-expanded={isSelected}
-                        aria-controls={`storage-subblocks-${block.id}`}
-                      >
-                        <span className="storage-card-icon">▣</span>
-                        <span className="storage-card-copy">
-                          <strong>{localized(block, "name", lang)}</strong>
-                          <small>{blockSubblocks.length} subblock{blockSubblocks.length === 1 ? "" : "s"}</small>
-                        </span>
-                        <span className="storage-card-toggle" aria-hidden="true">{isSelected ? "−" : "+"}</span>
-                      </button>
-                      {isSelected && (
-                        <div className="storage-subblocks" id={`storage-subblocks-${block.id}`}>
-                          <button
-                            type="button"
-                            className={`storage-subblock ${selectedSubblock === null ? "storage-subblock-active" : ""}`}
-                            onClick={() => setSelectedSubblock(null)}
-                          >
-                            <span>All in {localized(block, "name", lang)}</span>
-                          </button>
-                          {blockSubblocks.length === 0 && <p className="storage-empty">No subblocks yet.</p>}
-                          {blockSubblocks.map((subblock) => (
-                            <button
-                              type="button"
-                              key={subblock.id}
-                              className={`storage-subblock ${selectedSubblock === subblock.id ? "storage-subblock-active" : ""}`}
-                              onClick={() => setSelectedSubblock(subblock.id)}
-                            >
-                              <span>{localized(subblock, "name", lang)}</span>
-                              <small>{subblock.product_count}</small>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
 
           <section className="catalog-panel">
             <div className="catalog-heading">
@@ -568,6 +514,7 @@ function StockWorkspace() {
               {nextPage && <button className="button button-secondary button-small" type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more products"} <span>↓</span></button>}
             </div>
           </section>
+          </>}
 
         </div>
       </main>

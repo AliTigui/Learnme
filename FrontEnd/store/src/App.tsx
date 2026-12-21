@@ -210,7 +210,11 @@ function App() {
   const [customerSearch, setCustomerSearch] = useState('')
   const [posLines, setPosLines] = useState<SaleLine[]>([])
   const [posSearch, setPosSearch] = useState('')
+  const [posCategory, setPosCategory] = useState('')
+  const [posSubcategory, setPosSubcategory] = useState('')
   const [posCustomerId, setPosCustomerId] = useState('')
+  const [posCustomerQuery, setPosCustomerQuery] = useState('')
+  const [posCustomerOpen, setPosCustomerOpen] = useState(false)
   const [posFulfillment, setPosFulfillment] = useState<'IN_STORE' | 'DELIVERY'>('IN_STORE')
   const [checkoutFulfillment, setCheckoutFulfillment] = useState<'IN_STORE' | 'DELIVERY'>('IN_STORE')
   const [posCash, setPosCash] = useState('')
@@ -962,8 +966,34 @@ function App() {
   const selectedShopCategory = facetCategories.find((category) => String(category.id) === shopCategory)
   const shopSubcategoryOptions = selectedShopCategory?.subcategories ?? []
 
-  const staffProducts = products.filter((product) => `${product.name} ${product.name_ar ?? ''} ${product.reference}`.toLowerCase().includes(posSearch.toLowerCase()))
+  const posCategoryOptions = useMemo(() => {
+    const map = new Map<number, string>()
+    products.forEach((p) => { if (p.category) map.set(p.category, localized(p, 'category_name', lang) || `Category ${p.category}`) })
+    return Array.from(map.entries()).map(([id, name]) => ({ id: String(id), name })).sort((a,b)=>a.name.localeCompare(b.name))
+  }, [products, lang])
+  const posSubcategoryOptions = useMemo(() => {
+    const map = new Map<number, string>()
+    products.forEach((p) => {
+      if (!p.subcategory) return
+      if (posCategory && String(p.category || '') !== posCategory) return
+      map.set(p.subcategory, localized(p, 'subcategory_name', lang) || `Subcategory ${p.subcategory}`)
+    })
+    return Array.from(map.entries()).map(([id, name]) => ({ id: String(id), name })).sort((a,b)=>a.name.localeCompare(b.name))
+  }, [products, lang, posCategory])
+  const staffProducts = products.filter((product) => {
+    const hay = `${product.name} ${product.name_ar ?? ''} ${product.reference} ${localized(product, 'block_name', lang)} ${localized(product, 'subblock_name', lang)}`.toLowerCase()
+    if (posSearch.trim() && !hay.includes(posSearch.toLowerCase())) return false
+    if (posCategory && String(product.category || '') !== posCategory) return false
+    if (posSubcategory && String(product.subcategory || '') !== posSubcategory) return false
+    return true
+  })
   const staffPosTotal = posLines.reduce((sum, line) => sum + Number(line.finalPrice || 0) * line.quantity, 0) + (posFulfillment === 'DELIVERY' ? Number(posShipping || 0) : 0)
+  const selectedPosCustomer = customers.find((c) => String(c.user) === String(posCustomerId)) || null
+  const filteredPosCustomers = useMemo(() => {
+    const q = posCustomerQuery.trim().toLowerCase()
+    if (!q) return customers
+    return customers.filter((customer) => `${normalName(customer)} ${customer.username} ${customer.email} ${customer.phone}`.toLowerCase().includes(q))
+  }, [customers, posCustomerQuery])
 
   const wishlistAvailableItems = activeWishlistItems.filter((item) => item.product.quantity > 0)
   const wishlistSelectedIds = wishlistPicked ?? wishlistAvailableItems.map((item) => item.id)
@@ -1158,34 +1188,64 @@ function App() {
         <div className="pos-layout">
           <section className="panel-card pos-products">
             <div className="panel-title-row"><div><span className="panel-kicker">SELECT ITEMS</span><h2>Product catalogue</h2></div><span className="mini-pill">{staffProducts.length} FOUND</span></div>
-            <label className="search-box pos-search"><span>⌕</span><input value={posSearch} onChange={(event) => setPosSearch(event.target.value)} placeholder="Search products by name or reference..." /></label>
+            <div className="pos-filters">
+              <label className="search-box pos-search"><span>⌕</span><input value={posSearch} onChange={(event) => setPosSearch(event.target.value)} placeholder="Search by name, reference, block..." /></label>
+              <label className="field-label pos-filter-field"><span>Category</span><select value={posCategory} onChange={(event) => { setPosCategory(event.target.value); setPosSubcategory('') }}><option value="">All categories</option>{posCategoryOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+              <label className="field-label pos-filter-field"><span>Subcategory</span><select value={posSubcategory} onChange={(event) => setPosSubcategory(event.target.value)} disabled={!posCategory}><option value="">All subcategories</option>{posSubcategoryOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            </div>
             <div className="pos-product-list">
-              {staffProducts.slice(0, 40).map((product) => {
+              {staffProducts.slice(0, 60).map((product) => {
                 const inBasket = posLines.find((line) => line.product.id === product.id)
                 return (
-                  <button className={`pos-product-row${inBasket ? ' in-basket' : ''}`} type="button" key={product.id} disabled={product.quantity < 1} onClick={() => addPosLine(product)}>
-                    <span className="pos-product-thumb"><ProductVisual product={product} /></span>
-                    <span className="pos-product-info">
-                      <strong>{localized(product, 'name', lang)}</strong>
-                      <small>{product.reference}</small>
-                      <LocationChip product={product} lang={lang} />
-                    </span>
-                    <span className="pos-product-side">
-                      <b>{money(product.price)}</b>
-                      <small className={product.quantity <= 5 ? 'pos-stock-low' : 'pos-stock-ok'}>{product.quantity < 1 ? 'Out of stock' : `${product.quantity} in stock`}</small>
-                    </span>
-                    <i aria-hidden="true">{inBasket ? `×${inBasket.quantity}` : '＋'}</i>
-                  </button>
+                  <div className={`pos-product-row${inBasket ? ' in-basket' : ''}${product.quantity < 1 ? ' is-disabled' : ''}`} key={product.id}>
+                    <button className="pos-product-main" type="button" disabled={product.quantity < 1} onClick={() => addPosLine(product)}>
+                      <span className="pos-product-thumb"><ProductVisual product={product} /></span>
+                      <span className="pos-product-info">
+                        <strong>{localized(product, 'name', lang)}</strong>
+                        <small className="pos-product-ref">{product.reference}</small>
+                        <span className="pos-product-meta">
+                          <LocationChip product={product} lang={lang} />
+                          {product.category_name && <span className="pos-cat-pill">{localized(product, 'category_name', lang)}{product.subcategory_name ? ` / ${localized(product, 'subcategory_name', lang)}` : ''}</span>}
+                        </span>
+                      </span>
+                      <span className="pos-product-side">
+                        <b>{money(product.price)}</b>
+                        <small className={product.quantity <= 5 ? 'pos-stock-low' : 'pos-stock-ok'}>{product.quantity < 1 ? 'Out of stock' : `${product.quantity} in stock`}</small>
+                      </span>
+                      <i aria-hidden="true">{inBasket ? `×${inBasket.quantity}` : '＋'}</i>
+                    </button>
+                    <a className="pos-product-view" href={`/store/product/${product.id}/`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>View details ↗</a>
+                  </div>
                 )
               })}
             </div>
-            {!staffProducts.length && <div className="pos-empty">No products match “{posSearch}”. Try another search.</div>}
+            {!staffProducts.length && <div className="pos-empty">No products match these filters. Try another search or category.</div>}
           </section>
 
           <form className="panel-card pos-summary" onSubmit={(event) => void createSale(event)}>
             <div className="panel-title-row"><div><span className="panel-kicker">SALE DETAILS</span><h2>Order summary</h2></div><span className="cart-count">{basketQty} item{basketQty === 1 ? '' : 's'}</span></div>
-            <label className="field-label">Customer account<select value={posCustomerId} onChange={(event) => setPosCustomerId(event.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)} · {customer.phone}</option>)}</select></label>
-            <label className="field-label">Fulfilment<select value={posFulfillment} onChange={(event) => setPosFulfillment(event.target.value as 'IN_STORE' | 'DELIVERY')}><option value="IN_STORE">Customer collects in store</option><option value="DELIVERY">Delivery</option></select></label>
+            <div className="field-label pos-customer-picker">
+              <span>Customer account</span>
+              <div className="pos-customer-select" onKeyDown={(e)=>{ if(e.key==='Escape') setPosCustomerOpen(false) }}>
+                <button type="button" className="pos-customer-trigger" onClick={() => setPosCustomerOpen((v) => !v)}>
+                  <span>{selectedPosCustomer ? `${normalName(selectedPosCustomer)} · ${selectedPosCustomer.phone || selectedPosCustomer.email || selectedPosCustomer.username}` : 'Walk-in customer'}</span>
+                  <small>{posCustomerOpen ? '▲' : '▼'}</small>
+                </button>
+                {posCustomerOpen && <><div className="pos-customer-backdrop" onClick={() => setPosCustomerOpen(false)} /><div className="pos-customer-menu">
+                  <input autoFocus className="pos-customer-search" value={posCustomerQuery} onChange={(event) => setPosCustomerQuery(event.target.value)} placeholder="Search customer name, phone, email..." />
+                  <button type="button" className={`pos-customer-option${!posCustomerId ? ' selected' : ''}`} onClick={() => { setPosCustomerId(''); setPosCustomerQuery(''); setPosCustomerOpen(false) }}>Walk-in customer</button>
+                  <div className="pos-customer-options">
+                    {filteredPosCustomers.map((customer) => <button type="button" key={customer.id} className={`pos-customer-option${String(posCustomerId) === String(customer.user) ? ' selected' : ''}`} onClick={() => { setPosCustomerId(String(customer.user)); setPosCustomerQuery(''); setPosCustomerOpen(false) }}>
+                      <strong>{normalName(customer)}</strong>
+                      <small>{customer.phone || customer.email || `@${customer.username}`}</small>
+                    </button>)}
+                    {!filteredPosCustomers.length && <div className="pos-customer-empty">No customers match “{posCustomerQuery}”.</div>}
+                  </div>
+                </div></>}
+              </div>
+              {posCustomerId && <button type="button" className="text-button pos-customer-clear" onClick={() => { setPosCustomerId(''); setPosCustomerQuery('') }}>Clear customer</button>}
+            </div>
+            <label className="field-label">Fulfilment<select value={posFulfillment} onChange={(event) => { const v = event.target.value as 'IN_STORE' | 'DELIVERY'; setPosFulfillment(v); if (v === 'IN_STORE') { setPosShipping('0'); setPosCash(''); } }}><option value="IN_STORE">Customer collects in store</option><option value="DELIVERY">Delivery</option></select></label>
             {posFulfillment === 'DELIVERY' && <div className="delivery-form-fields"><div className="form-two-col"><label className="field-label">Recipient<input required value={posDelivery.recipient_name} onChange={(event) => setPosDelivery({ ...posDelivery, recipient_name: event.target.value })} /></label><label className="field-label">Phone<input required value={posDelivery.phone} onChange={(event) => setPosDelivery({ ...posDelivery, phone: event.target.value })} /></label></div><label className="field-label">Address<input required value={posDelivery.address_line} onChange={(event) => setPosDelivery({ ...posDelivery, address_line: event.target.value })} /></label><div className="form-two-col"><label className="field-label">City<input required value={posDelivery.city} onChange={(event) => setPosDelivery({ ...posDelivery, city: event.target.value })} /></label><label className="field-label">Wilaya<input required value={posDelivery.wilaya} onChange={(event) => setPosDelivery({ ...posDelivery, wilaya: event.target.value })} /></label></div><div className="form-two-col"><label className="field-label">Carrier<select value={posDelivery.provider} onChange={(event) => setPosDelivery({ ...posDelivery, provider: event.target.value })}><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other</option></select></label><label className="field-label">Tracking number<input value={posDelivery.tracking_number} onChange={(event) => setPosDelivery({ ...posDelivery, tracking_number: event.target.value })} /></label></div></div>}
             <div className="pos-basket-head"><span>Basket</span>{posLines.length > 0 && <button className="pos-clear" type="button" onClick={() => setPosLines([])}>Clear all</button>}</div>
             <div className="pos-line-list">
@@ -1214,13 +1274,13 @@ function App() {
               {posFulfillment === 'DELIVERY' && <div><span>Delivery fee</span><strong>{money(posShipping)}</strong></div>}
               <div className="pos-grand-total"><span>Total due</span><strong>{money(staffPosTotal)}</strong></div>
             </div>
-            <div className="pos-payment-fields">
-              <label className="field-label">Delivery fee (DA)<input type="number" min="0" step="0.01" value={posShipping} onChange={(event) => setPosShipping(event.target.value)} disabled={posFulfillment !== 'DELIVERY'} /></label>
+            {posFulfillment === 'DELIVERY' ? <div className="pos-payment-fields">
+              <label className="field-label">Delivery fee (DA)<input type="number" min="0" step="0.01" value={posShipping} onChange={(event) => setPosShipping(event.target.value)} /></label>
               <label className="field-label">Cash received now (DA)<input type="number" min="0" step="0.01" value={posCash} onChange={(event) => setPosCash(event.target.value)} placeholder="0.00" /></label>
-            </div>
-            {cash > 0 && change >= 0 && <div className="pos-change-note"><span>Change to give</span><strong>{money(change)}</strong></div>}
+            </div> : <p className="form-hint pos-direct-pay-note">Customer pays directly in store. No delivery fee or cash received entry is needed.</p>}
+            {posFulfillment === 'DELIVERY' && cash > 0 && change >= 0 && <div className="pos-change-note"><span>Change to give</span><strong>{money(change)}</strong></div>}
             <button className="button button-primary full-button pos-confirm" type="submit" disabled={!posLines.length}>Confirm sale <span>→</span></button>
-            <p className="form-hint">Stock is deducted when the sale is confirmed. Any unpaid balance remains on the customer account.</p>
+            <p className="form-hint">Stock is deducted when the sale is confirmed. {posFulfillment === 'DELIVERY' ? 'Any unpaid balance remains on the customer account.' : 'Collect payment directly from the customer in store.'}</p>
           </form>
         </div>
       </>

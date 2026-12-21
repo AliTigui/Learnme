@@ -499,3 +499,33 @@ html[data-theme="dark"] body .storage-card-head:focus-visible,
 html[data-theme="dark"] body .storage-subblock:focus-visible,
 html[data-theme="dark"] body .subblock-link:focus-visible,
 html[data-theme="dark"] body .manager-select:focus-visible { outline: 2px solid #4aaec0; outline-offset: -2px; }
+
+/* Manager page views */
+.manager-page-panel { background: #fff; border: 1px solid #e6ece9; border-radius: 16px; padding: 20px; }
+.manager-page-panel .panel-head { margin-bottom: 16px; }
+.manager-page-panel .panel-head h2 { margin: 4px 0; color: #183f4a; }
+.manager-page-panel .panel-head p { color: #6a7f84; margin: 0; }
+
+/* Manager page views */
+.manager-page-panel { background: #fff; border: 1px solid #e6ece9; border-radius: 18px; padding: 22px; box-shadow: 0 8px 24px rgba(24,63,74,.04); }
+.manager-page-panel .panel-head { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #edf2f1; }
+.manager-page-panel .panel-head .eyebrow { display: inline-block; margin-bottom: 6px; color: #2a8a8e; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.manager-page-panel .panel-head h2 { margin: 0; color: #183f4a; font-size: 24px; }
+.manager-page-panel .panel-head p { color: #6a7f84; margin: 6px 0 0; font-size: 12px; }
+.manager-page-panel .manager-layout { margin-top: 0; gap: 18px; }
+.manager-page-panel .manager-pane { background: #fbfdfc; border: 1px solid #e3ebea; border-radius: 14px; overflow: hidden; }
+.manager-page-panel .manager-pane-head { padding: 14px 16px; background: #f6faf9; }
+.manager-page-panel .manager-pane-head h3 { font-size: 14px; }
+.manager-page-panel .manager-list { max-height: 420px; padding: 10px; gap: 8px; }
+.manager-page-panel .manager-row { padding: 10px 12px; border-radius: 10px; border-color: #e6eceb; transition: border-color .15s, background .15s, box-shadow .15s; }
+.manager-page-panel .manager-row:hover { border-color: #cfe3e1; box-shadow: 0 2px 8px rgba(24,63,74,.04); }
+.manager-page-panel .manager-row.active { border-color: #7fcacb; background: #f1fbfa; box-shadow: inset 3px 0 0 #2a8a8e; }
+.manager-page-panel .manager-select strong { font-size: 13px; }
+.manager-page-panel .manager-select small { font-size: 11px; color: #7b8d91; margin-top: 2px; }
+.manager-page-panel .lm-inline-actions { gap: 6px; }
+.manager-page-panel .lm-inline-actions .button { min-height: 30px; padding: 0 10px; font-size: 10px; }
+.manager-page-panel .manager-form { margin-top: 18px; padding: 16px; border: 1px solid #dcebea; border-radius: 12px; background: #f7fbfa; }
+.manager-page-panel .manager-form h3 { margin-bottom: 12px; font-size: 15px; }
+.manager-page-panel .muted { padding: 14px 12px; color: #7b8d91; font-size: 12px; }
+.manager-page-panel .error-banner, .manager-page-panel .notice-banner { margin-bottom: 12px; }
+@media (max-width: 900px) { .manager-page-panel { padding: 16px; } .manager-page-panel .manager-list { max-height: 320px; } }
