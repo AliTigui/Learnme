@@ -41,6 +41,7 @@ urlpatterns = [
     path("certificates/<uuid:token>/", certificate_view, name="certificate"),
     path("certificates/<uuid:token>/download/", certificate_view, {"download": True}, name="certificate-download"),
     path("payments/<int:pk>/proforma/", views.payment_proforma, name="payment-proforma"),
+    path("payments/<int:pk>/proforma/pdf/", views.payment_proforma_pdf, name="payment-proforma-pdf"),
     path("api/students/register/", StudentRegistrationView.as_view(), name="student-register"),
     path("api/students/me/", StudentMeView.as_view(), name="student-me"),
     path("api/", include(router.urls)),

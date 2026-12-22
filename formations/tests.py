@@ -576,3 +576,61 @@ class LearningDiscoveryTests(APITestCase):
             self.assertEqual(result.data[field], [])
         self.client.force_authenticate(self.user)
         self.assertEqual(self.client.post("/courses/api/catalog/", payload, format="multipart").status_code, 403)
+
+
+class PaymentProformaTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.staff = User.objects.create_user("proforma-staff", is_staff=True)
+        cls.student = StudentProfile.objects.create(
+            user=User.objects.create_user("proforma-student", first_name="Lina", last_name="Pay"),
+            phone_number="0550111222",
+        )
+        course = Formation.objects.create(title="Excel basics", slug="proforma-excel", price=500, duration_hours=10)
+        cls.season = Season.objects.create(
+            formation=course, name="January", starts_on=timezone.localdate(),
+            ends_on=timezone.localdate() + timedelta(days=20), capacity=10, status="OPEN", created_by=cls.staff,
+        )
+        cls.enrollment = Enrollment.objects.create(
+            student=cls.student, season=cls.season, price_at_enrollment=500,
+            entrance_fee_at_enrollment=50, status="CONFIRMED",
+        )
+        from .models import Payment
+        cls.payment = Payment.objects.create(
+            enrollment=cls.enrollment, amount=200, kind=Payment.Kind.PAYMENT,
+            method=Payment.Method.CASH, reference="CASH-01", received_by=cls.staff,
+        )
+
+    def test_proforma_html_has_download_and_print_ui(self):
+        url = f"/courses/payments/{self.payment.pk}/proforma/"
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.staff)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertContains(response, "Lina Pay")
+        self.assertContains(response, "Excel basics")
+        self.assertContains(response, f"/courses/payments/{self.payment.pk}/proforma/pdf/")
+        self.assertContains(response, "Download PDF")
+        self.assertContains(response, "window.print()")
+
+    def test_proforma_pdf_generated_on_the_fly(self):
+        url = f"/courses/payments/{self.payment.pk}/proforma/pdf/"
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.staff)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(response["Content-Disposition"], f'attachment; filename="Learn-Me-receipt-{self.payment.pk}.pdf"')
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+        self.assertGreater(len(response.content), 1000)
+
+    def test_payment_serializer_exposes_pdf_url(self):
+        self.client.force_authenticate(self.staff)
+        response = self.client.get("/courses/api/payments/")
+        self.assertEqual(response.status_code, 200)
+        row = response.data["results"][0]
+        self.assertEqual(row["proforma_url"], f"/courses/payments/{self.payment.pk}/proforma/")
+        self.assertEqual(row["proforma_pdf_url"], f"/courses/payments/{self.payment.pk}/proforma/pdf/")

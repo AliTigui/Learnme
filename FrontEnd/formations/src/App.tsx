@@ -43,6 +43,16 @@ function viewFromLocation(): View {
   const view = new URLSearchParams(window.location.search).get("view");
   return view === "programs" || view === "student" || view === "staff" ? view : "discover";
 }
+
+function downloadProformaPdf(payment: Payment) {
+  if (!payment.proforma_pdf_url) return;
+  const link = document.createElement("a");
+  link.href = payment.proforma_pdf_url;
+  link.download = `Learn-Me-receipt-${payment.id}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 type StaffPage = "overview" | "applications" | "seasons" | "students" | "attendance" | "catalogue" | "programs" | "teachers" | "workers";
 type Toast = { kind: "success" | "error" | "info"; text: string };
 type Editor =
@@ -1397,18 +1407,28 @@ function SeasonsPage(props: { seasons: Season[]; enrollments: Enrollment[]; stud
       <SelectMenu label="Filter seasons by course" value={formationId} onChange={setFormationId} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} />
     </div>
     <div className="season-filter-tabs">{[["all", "All seasons"], ["DRAFT", "Draft"], ["OPEN", "Open"], ["STARTED", "In progress"], ["COMPLETED", "Completed"], ["CANCELLED", "Cancelled"]].map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}</div>
-    <div className="season-grid">{rows.map((season) => {
-      const percent = Math.min(100, Math.round(season.capacity ? (season.confirmed_count / season.capacity) * 100 : 0));
-      return <article className="season-card" key={season.id} onClick={() => setOpenSeasonId(season.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setOpenSeasonId(season.id); }} style={{ cursor: "pointer" }}>
-        <div className="season-card-top"><span className={`season-status ${statusClass(season.status)}`}>{STATUS_LABELS[season.status] || season.status}</span>{season.force_started && <span className="underfilled-warning">Started under capacity</span>}<button className="icon-btn" onClick={(event) => { event.stopPropagation(); props.onEdit({ kind: "season", item: season }); }}><Edit3 size={16} /></button></div>
-        <div className="season-card-title"><span className="season-icon"><CalendarDays size={20} /></span><div><h3>{localized(season, "name")}</h3><p>{localized(season, "target_title")}</p></div></div>
-        <div className="season-dates"><span><CalendarDays size={15} />{dateLabel(season.starts_on)}</span><ArrowRight size={14} /><span>{dateLabel(season.ends_on)}</span></div>
-        <div className="seat-data"><div><b>{season.confirmed_count} <small>/ {season.capacity}</small></b><span>Students confirmed</span></div><strong>{percent}%</strong></div>
-        <div className="capacity-track large"><span style={{ width: `${percent}%` }} /></div>
-        <div className="season-card-bottom"><span>{season.remaining_places} places remaining · {money(season.effective_price)}{Number(season.effective_entrance_fee) > 0 ? <> · Entrance {money(season.effective_entrance_fee)}</> : ""}</span><div className="season-actions"><button className="text-btn" onClick={(event) => { event.stopPropagation(); setKitSeason(season); }}>Component kit</button><button className="text-btn" onClick={(event) => { event.stopPropagation(); setOpenSeasonId(season.id); }}>Open <ArrowRight size={14} /></button>{season.status === "OPEN" ? <button onClick={(event) => { event.stopPropagation(); void start(season); }}>Start <ArrowRight size={14} /></button> : null}</div></div>
-      </article>;
-    })}</div>
-    {!rows.length && <EmptyState title="No seasons in this view" body="Create a season or choose another formation." action={() => { setFilter("all"); setFormationId("all"); setQuery(""); }} />}
+    <div className="panel table-panel">
+      <div className="table-summary"><b>{rows.length} season{rows.length === 1 ? "" : "s"}</b><span>Click a row to open groups, study times, and students.</span></div>
+      {rows.length ? <div className="table-scroll"><table className="staff-data-table"><thead><tr><th>Season</th><th>Course / Program</th><th>Dates</th><th>Capacity</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        {rows.map((season) => {
+          const percent = Math.min(100, Math.round(season.capacity ? (season.confirmed_count / season.capacity) * 100 : 0));
+          return <tr key={season.id} className="clickable-row" onClick={() => setOpenSeasonId(season.id)}>
+            <td><div className="table-primary"><b>{localized(season, "name")}</b><small className="table-sub">{season.groups?.length || 0} group{(season.groups?.length || 0) === 1 ? "" : "s"}</small></div></td>
+            <td>{localized(season, "target_title")}</td>
+            <td><span>{dateLabel(season.starts_on)}</span><small className="table-sub">to {dateLabel(season.ends_on)}</small></td>
+            <td><b>{season.confirmed_count} / {season.capacity}</b><small className="table-sub">{season.remaining_places} left · {percent}%</small></td>
+            <td><b>{money(season.effective_price)}</b>{Number(season.effective_entrance_fee) > 0 && <small className="table-sub">Entrance {money(season.effective_entrance_fee)}</small>}</td>
+            <td><span className={`season-status ${statusClass(season.status)}`}>{STATUS_LABELS[season.status] || season.status}</span>{season.force_started && <small className="table-sub">Started under capacity</small>}</td>
+            <td><div className="table-actions" onClick={(e) => e.stopPropagation()}>
+              <button className="outline-btn" type="button" onClick={() => setOpenSeasonId(season.id)}>Open</button>
+              <button className="outline-btn" type="button" onClick={() => props.onEdit({ kind: "season", item: season })}><Edit3 size={14} /> Edit</button>
+              <button className="outline-btn" type="button" onClick={() => setKitSeason(season)}>Kit</button>
+              {season.status === "OPEN" && <button className="outline-btn" type="button" onClick={() => void start(season)}>Start</button>}
+            </div></td>
+          </tr>;
+        })}
+      </tbody></table></div> : <EmptyState title="No seasons in this view" body="Create a season or choose another formation." action={() => { setFilter("all"); setFormationId("all"); setQuery(""); }} />}
+    </div>
     {kitSeason && <SeasonKitModal season={kitSeason} onClose={() => setKitSeason(null)} />}
   </>;
 }
@@ -1582,7 +1602,7 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
       {studentTab === "payments" && <section className="panel">
         <div className="panel-heading"><div><h3>Payments</h3><p>Payments recorded for this student's applications.</p></div></div>
         {filterControls}
-        {filteredPaymentRows.length ? <div className="table-scroll"><table><thead><tr><th>DATE</th><th>COURSE / SEASON</th><th>TYPE</th><th>AMOUNT</th><th>RECEIPT</th></tr></thead><tbody>{filteredPaymentRows.map((p) => <tr key={p.id}><td>{dateLabel(String(p.received_at).slice(0, 10))}</td><td>{localized(p.enrollment_summary, "target") || "—"}<small className="table-sub">{p.enrollment_summary?.season || ""}</small></td><td>{p.kind}</td><td>{money(p.amount)}</td><td>{p.proforma_url ? <button className="outline-btn" onClick={() => window.open(p.proforma_url, "_blank", "noopener")}>Print</button> : <span className="muted">—</span>}</td></tr>)}</tbody></table></div> : <p className="muted">No payments match these filters.</p>}
+        {filteredPaymentRows.length ? <div className="table-scroll"><table><thead><tr><th>DATE</th><th>COURSE / SEASON</th><th>TYPE</th><th>AMOUNT</th><th>RECEIPT</th></tr></thead><tbody>{filteredPaymentRows.map((p) => <tr key={p.id}><td>{dateLabel(String(p.received_at).slice(0, 10))}</td><td>{localized(p.enrollment_summary, "target") || "—"}<small className="table-sub">{p.enrollment_summary?.season || ""}</small></td><td>{p.kind}</td><td>{money(p.amount)}</td><td>{p.proforma_url ? <div className="receipt-actions"><button className="outline-btn" type="button" onClick={() => downloadProformaPdf(p)}>↓ PDF</button><button className="outline-btn" type="button" onClick={() => window.open(p.proforma_url, "_blank", "noopener")}>Print</button></div> : <span className="muted">—</span>}</td></tr>)}</tbody></table></div> : <p className="muted">No payments match these filters.</p>}
         <div className="panel-heading" style={{ marginTop: 14 }}><div><h3>Balance summary</h3></div></div>
         <div className="table-scroll"><table><thead><tr><th>COURSE / SEASON</th><th>PRICE</th><th>PAID</th><th>DUE</th></tr></thead><tbody>{filteredApplications.map((item) => <tr key={item.id}><td>{localized(item, "target_title")} <small className="table-sub">{localized(item, "season_name")}</small></td><td>{money(item.price_at_enrollment)}</td><td>{money(item.amount_paid)}</td><td>{money(item.balance_due)}</td></tr>)}</tbody></table></div>
       </section>}
@@ -1608,23 +1628,24 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
     </div>
     <div className="season-filter-tabs">{[["all", "All students"], ["applied", "Has application"], ["not-applied", "No application"], ["interested", "Interested"], ["finished", "Finished a course"], ["active", "Active"], ["cancelled", "Cancelled / left"]].map(([value, label]) => <button key={value} className={stateFilter === value ? "active" : ""} onClick={() => setStateFilter(value)}>{label}</button>)}</div>
     <div className="panel table-panel">
-      <div className="table-summary"><b>{rows.length} student{rows.length === 1 ? "" : "s"}</b><span>Click a student to open full information.</span></div>
-      <div className="student-grid">{rows.map((student) => {
-        const history = applicationsFor(student);
-        const cancelled = history.filter(isCancelledEnrollment).length;
-        const finished = history.filter((item) => item.status === "COMPLETED").length;
-        const interests = student.interests || [];
-        return <article className="student-card" key={student.id} onClick={() => setOpenId(student.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setOpenId(student.id); }}>
-          <div className="student-card-head"><span className="avatar student-avatar">{student.full_name.slice(0, 1)}</span><button className="icon-btn" onClick={(event) => { event.stopPropagation(); props.onEdit({ kind: "student", item: student }); }}><Edit3 size={16} /></button></div>
-          <h3>{student.full_name}</h3>
-          <span className="student-joined">{history.length ? `${history.length} application${history.length === 1 ? "" : "s"}` : "No application"}{interests.length ? ` · ${interests.length} interested` : ""}{finished ? ` · ${finished} finished` : ""}{cancelled ? ` · ${cancelled} cancelled` : ""}</span>
-          <div className="student-contact"><span><Mail size={14} />{student.email}</span><span><Phone size={14} />{student.phone_number}</span></div>
-          {interests.length > 0 && <div className="student-history"><div><b>Interested in</b><span>{interestNames(student).slice(0, 3).join(" · ")}{interests.length > 3 ? ` +${interests.length - 3}` : ""}</span></div></div>}
-          {history.length > 0 && <div className="student-history">{history.slice(0, 3).map((item) => <div key={item.id}><b>{localized(item, "target_title")}</b><span>{item.program_id ? "Program" : "Course"} · {STATUS_LABELS[item.status]}{isCancelledEnrollment(item) ? " · Cancelled" : ""}{item.status === "COMPLETED" ? " · Finished" : ""}</span></div>)}</div>}
-          <div className="student-card-foot"><span><BookOpen size={15} />@{student.username}</span><button onClick={(event) => { event.stopPropagation(); setOpenId(student.id); }}>View details <ArrowUpRight size={14} /></button></div>
-        </article>;
-      })}</div>
-      {!rows.length && <EmptyState title="No students found" body="Try another filter or clear the search." action={() => { setQuery(""); setFormationId("all"); setProgramId("all"); setStateFilter("all"); }} />}
+      <div className="table-summary"><b>{rows.length} student{rows.length === 1 ? "" : "s"}</b><span>Click a row to open full information.</span></div>
+      {rows.length ? <div className="table-scroll"><table className="staff-data-table"><thead><tr><th>Student</th><th>Contact</th><th>Applications</th><th>Interests</th><th>Progress</th><th>Actions</th></tr></thead><tbody>
+        {rows.map((student) => {
+          const history = applicationsFor(student);
+          const cancelled = history.filter(isCancelledEnrollment).length;
+          const finished = history.filter((item) => item.status === "COMPLETED").length;
+          const active = history.filter((item) => !isCancelledEnrollment(item) && ["APPLIED","CONTACTED","SELECTED","PAYMENT_PENDING","ENTRANCE_PAID","CONFIRMED","IN_PROGRESS"].includes(item.status)).length;
+          const interests = student.interests || [];
+          return <tr key={student.id} className="clickable-row" onClick={() => setOpenId(student.id)}>
+            <td><div className="table-primary"><b>{student.full_name}</b><small className="table-sub">@{student.username} · Joined {dateLabel(student.created_at.slice(0, 10))}</small></div></td>
+            <td><div className="table-primary"><span>{student.email || "—"}</span><small className="table-sub">{student.phone_number || "—"}</small></div></td>
+            <td><b>{history.length}</b>{history.length > 0 && <small className="table-sub">{history.slice(0, 2).map((i) => localized(i, "target_title")).join(", ")}{history.length > 2 ? ` +${history.length - 2}` : ""}</small>}</td>
+            <td>{interests.length ? <><b>{interests.length}</b><small className="table-sub">{interestNames(student).slice(0, 2).join(", ")}{interests.length > 2 ? ` +${interests.length - 2}` : ""}</small></> : <span className="muted">—</span>}</td>
+            <td><div className="table-pills">{finished > 0 && <span className="status-badge completed">{finished} finished</span>}{active > 0 && <span className="status-badge published">{active} active</span>}{cancelled > 0 && <span className="status-badge cancelled">{cancelled} cancelled</span>}{!finished && !active && !cancelled && <span className="muted">—</span>}</div></td>
+            <td><div className="table-actions" onClick={(e) => e.stopPropagation()}><button className="outline-btn" type="button" onClick={() => setOpenId(student.id)}>Open</button><button className="outline-btn" type="button" onClick={() => props.onEdit({ kind: "student", item: student })}><Edit3 size={14} /> Edit</button></div></td>
+          </tr>;
+        })}
+      </tbody></table></div> : <EmptyState title="No students found" body="Try another filter or clear the search." action={() => { setQuery(""); setFormationId("all"); setProgramId("all"); setStateFilter("all"); }} />}
     </div>
   </>;
 }
@@ -1718,7 +1739,7 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
                   <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>No balance left</div>
                 </>}
               </td>
-              <td>{lastPayment?.proforma_url ? <button className="outline-btn" onClick={() => window.open(lastPayment.proforma_url, "_blank", "noopener")}>Print</button> : <span className="muted">—</span>}</td>
+              <td>{lastPayment?.proforma_url ? <div className="receipt-actions"><button className="outline-btn" type="button" onClick={() => downloadProformaPdf(lastPayment)}>↓ PDF</button><button className="outline-btn" type="button" onClick={() => window.open(lastPayment.proforma_url, "_blank", "noopener")}>Print</button></div> : <span className="muted">—</span>}</td>
             </tr>;
           })}
         </tbody></table></div> : <EmptyState title="No enrolled students yet" body="Confirmed students for this season/group appear on the roster." action={() => undefined} />}
@@ -1729,7 +1750,7 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
         if (ok) setAddingClass(false);
         return ok;
       }} />}
-      {paying && <ClassPaymentModal enrollment={paying} session={selectedSession} onClose={() => setPaying(null)} runMutation={props.runMutation} onSaved={async (status, payment) => { await markAndPresent(paying, status); if (payment?.proforma_url) window.open(payment.proforma_url, "_blank", "noopener"); setPaying(null); }} />}
+      {paying && <ClassPaymentModal enrollment={paying} session={selectedSession} onClose={() => setPaying(null)} runMutation={props.runMutation} onSaved={async (status, payment) => { await markAndPresent(paying, status); if (payment?.proforma_url) { downloadProformaPdf(payment); window.open(payment.proforma_url, "_blank", "noopener"); } setPaying(null); }} />}
     </>;
   }
 
@@ -1995,36 +2016,72 @@ function CataloguePage(props: { formations: Formation[]; categories: Category[];
       <SelectMenu label="Filter by status" value={published} onChange={setPublished} options={[{ value: "all", label: "All statuses" }, { value: "published", label: "Published" }, { value: "draft", label: "Draft" }]} />
     </div>
     <div className="panel table-panel">
-      <div className="table-summary"><b>{rows.length} course{rows.length === 1 ? "" : "s"}</b><span>Open a course to edit its details, teacher, categories, tags, and kit.</span></div>
-      <div className="catalog-manage-grid">{rows.map((formation) => <article key={formation.id} className="catalogue-admin-card">{formation.image ? <img src={mediaUrl(formation.image)} alt="" /> : <div className="image-fallback" style={{ width: 135 }}><BookOpen /></div>}<div className="catalogue-admin-content"><div className="card-meta">{levelLabel(formation.level)} <span>·</span> {localized(formation.categories[0], "name") || "Uncategorised"}</div><h3>{localized(formation, "title")}</h3><p>{formation.duration_hours} hours · {formation.duration_weeks || "—"} weeks · {money(formation.price)}{Number(formation.entrance_fee) > 0 ? <> · Entrance {money(formation.entrance_fee)}</> : ""}</p><div className="catalogue-admin-actions"><button onClick={() => props.onEdit({ kind: "formation", item: formation })}><Edit3 size={14} /> Edit</button><span className={`status-badge ${formation.is_published ? "published" : "draft"}`}>{formation.is_published ? "Published" : "Draft"}</span><button onClick={() => { if (window.confirm(`Delete ${localized(formation, "title")}?`)) void props.runMutation(() => api.delete(`/catalog/${formation.slug}/`), "Course deleted."); }}>Delete</button></div></div></article>)}</div>
-      {!rows.length && <EmptyState title="No courses found" body="Try another filter, or create a new course." action={() => props.onEdit({ kind: "formation" })} />}
+      <div className="table-summary"><b>{rows.length} course{rows.length === 1 ? "" : "s"}</b><span>Click a row to edit details, teacher, categories, tags, and kit.</span></div>
+      {rows.length ? <div className="table-scroll"><table className="staff-data-table"><thead><tr><th>Course</th><th>Category</th><th>Level</th><th>Duration</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        {rows.map((formation) => <tr key={formation.id} className="clickable-row" onClick={() => props.onEdit({ kind: "formation", item: formation })}>
+          <td><div className="table-primary"><b>{localized(formation, "title")}</b><small className="table-sub">{formation.teacher_name || "No teacher assigned"}{formation.tags?.length ? ` · ${formation.tags.map((t) => localized(t, "name")).join(", ")}` : ""}</small></div></td>
+          <td>{formation.categories?.length ? formation.categories.map((c) => localized(c, "name")).join(", ") : <span className="muted">Uncategorised</span>}</td>
+          <td>{levelLabel(formation.level)}</td>
+          <td>{formation.duration_hours} h{formation.duration_weeks ? ` · ${formation.duration_weeks} w` : ""}</td>
+          <td><b>{money(formation.price)}</b>{Number(formation.entrance_fee) > 0 && <small className="table-sub">Entrance {money(formation.entrance_fee)}</small>}</td>
+          <td><span className={`status-badge ${formation.is_published ? "published" : "draft"}`}>{formation.is_published ? "Published" : "Draft"}</span></td>
+          <td><div className="table-actions" onClick={(e) => e.stopPropagation()}><button className="outline-btn" type="button" onClick={() => props.onEdit({ kind: "formation", item: formation })}><Edit3 size={14} /> Edit</button><button className="outline-btn danger-text-btn" type="button" onClick={() => { if (window.confirm(`Delete ${localized(formation, "title")}?`)) void props.runMutation(() => api.delete(`/catalog/${formation.slug}/`), "Course deleted."); }}>Delete</button></div></td>
+        </tr>)}
+      </tbody></table></div> : <EmptyState title="No courses found" body="Try another filter, or create a new course." action={() => props.onEdit({ kind: "formation" })} />}
     </div>
   </>;
 }
 
-function ProgramsPage(props: { programs: Program[]; onEdit: (editor: Editor) => void; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean> }) {
+function ProgramsPage(props: { programs: Program[]; formations: Formation[]; categories: Category[]; tags: Tag[]; onEdit: (editor: Editor) => void; runMutation: (work: () => Promise<unknown>, success: string) => Promise<boolean> }) {
   const [query, setQuery] = useState("");
-  const rows = props.programs.filter((program) => `${program.title} ${program.title_ar ?? ""} ${program.formations.map((i) => `${i.title} ${i.title_ar ?? ""}`).join(" ")}`.toLowerCase().includes(query.toLowerCase()));
+  const [categoryId, setCategoryId] = useState("all");
+  const [tagId, setTagId] = useState("all");
+  const [courseId, setCourseId] = useState("all");
+  const [published, setPublished] = useState("all");
+  const formationById = new Map(props.formations.map((f) => [f.id, f]));
+  const rows = props.programs.filter((program) => {
+    const linked = program.formations.map((item) => formationById.get(item.id)).filter(Boolean) as Formation[];
+    const haystack = `${program.title} ${program.title_ar ?? ""} ${program.summary ?? ""} ${program.formations.map((i) => `${i.title} ${i.title_ar ?? ""}`).join(" ")} ${(program.categories || []).map((c) => `${c.name} ${c.name_ar || ""}`).join(" ")}`.toLowerCase();
+    if (query.trim() && !haystack.includes(query.toLowerCase())) return false;
+    if (categoryId !== "all") {
+      const inProgram = (program.categories || []).some((c) => String(c.id) === categoryId);
+      const inCourse = linked.some((f) => (f.categories || []).some((c) => String(c.id) === categoryId));
+      if (!inProgram && !inCourse) return false;
+    }
+    if (tagId !== "all") {
+      const inCourse = linked.some((f) => (f.tags || []).some((t) => String(t.id) === tagId));
+      if (!inCourse) return false;
+    }
+    if (courseId !== "all" && !program.formations.some((f) => String(f.id) === courseId)) return false;
+    if (published === "published" && !program.is_published) return false;
+    if (published === "draft" && program.is_published) return false;
+    return true;
+  });
   return <>
-    <StaffPageHeading eyebrow="LEARNING PATHS" title="Programs" subtitle="Group formations into a sequence with one program price." actions={<div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search programs..." /></div>} />
+    <StaffPageHeading eyebrow="LEARNING PATHS" title="Programs" subtitle="Group formations into a sequence with one program price." actions={<button className="btn btn-primary" onClick={() => props.onEdit({ kind: "program" })}><Plus size={15} /> Add program</button>} />
+    <div className="staff-toolbar">
+      <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search programs..." /></div>
+      <SelectMenu label="Filter by course" value={courseId} onChange={setCourseId} options={[{ value: "all", label: "All courses" }, ...props.formations.map((f) => ({ value: String(f.id), label: localized(f, "title") }))]} />
+      <SelectMenu label="Filter by category" value={categoryId} onChange={setCategoryId} options={[{ value: "all", label: "All categories" }, ...props.categories.map((c) => ({ value: String(c.id), label: localized(c, "name") }))]} />
+      <SelectMenu label="Filter by tag" value={tagId} onChange={setTagId} options={[{ value: "all", label: "All tags" }, ...props.tags.map((t) => ({ value: String(t.id), label: localized(t, "name") }))]} />
+      <SelectMenu label="Filter by status" value={published} onChange={setPublished} options={[{ value: "all", label: "All statuses" }, { value: "published", label: "Published" }, { value: "draft", label: "Draft" }]} />
+    </div>
     <div className="panel table-panel">
       <div className="table-summary"><b>{rows.length} program{rows.length === 1 ? "" : "s"}</b><span>Manage program details, included courses, and pricing.</span></div>
-      <div className="catalog-manage-grid">{rows.map((program) => <article key={program.id} className="catalogue-admin-card program-admin-card">
-        {program.image ? <img src={mediaUrl(program.image)} alt="" /> : <div className="image-fallback" style={{ width: 135, minHeight: 140 }}><Layers3 size={24} /></div>}
-        <div className="catalogue-admin-content">
-          <div className="card-meta">PROGRAM <span>·</span> {program.formations.length} course{program.formations.length === 1 ? "" : "s"}</div>
-          <h3>{localized(program, "title")}</h3>
-          <p>{localized(program, "summary") || "No summary yet."}</p>
-          {program.formations.length > 0 && <div className="program-course-list">{program.formations.map((item) => <span key={item.id} className="program-course-pill">{localized(item, "title")}</span>)}</div>}
-          <div className="program-price-line">{money(program.price)}{Number(program.entrance_fee) > 0 ? <span>Entrance {money(program.entrance_fee)}</span> : <span>No entrance fee</span>}</div>
-          <div className="catalogue-admin-actions">
-            <button onClick={() => props.onEdit({ kind: "program", item: program })}><Edit3 size={14} /> Edit</button>
-            <span className={`status-badge ${program.is_published ? "published" : "draft"}`}>{program.is_published ? "Published" : "Draft"}</span>
-            <button className="danger-text-btn" onClick={() => { if (window.confirm(`Delete ${localized(program, "title")}?`)) void props.runMutation(() => api.delete(`/programs/${program.slug}/`), "Program deleted."); }}>Delete</button>
-          </div>
-        </div>
-      </article>)}</div>
-      {!rows.length && <EmptyState title="No programs found" body={props.programs.length ? "Try another search." : "Create a program to combine formations."} action={() => { setQuery(""); if (!props.programs.length) props.onEdit({ kind: "program" }); }} />}
+      {rows.length ? <div className="table-scroll"><table className="staff-data-table"><thead><tr><th>Program</th><th>Courses</th><th>Categories</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        {rows.map((program) => {
+          const linked = program.formations.map((item) => formationById.get(item.id)).filter(Boolean) as Formation[];
+          const cats = [...new Map([...(program.categories || []), ...linked.flatMap((f) => f.categories || [])].map((c) => [c.id, c])).values()];
+          return <tr key={program.id} className="clickable-row" onClick={() => props.onEdit({ kind: "program", item: program })}>
+            <td><div className="table-primary"><b>{localized(program, "title")}</b><small className="table-sub">{localized(program, "summary") || "No summary"}</small></div></td>
+            <td>{program.formations.length ? <div className="table-pills">{program.formations.map((item) => <span key={item.id} className="program-course-pill">{localized(item, "title")}</span>)}</div> : <span className="muted">No courses</span>}</td>
+            <td>{cats.length ? cats.map((c) => localized(c, "name")).join(", ") : <span className="muted">—</span>}</td>
+            <td><b>{money(program.price)}</b>{Number(program.entrance_fee) > 0 && <small className="table-sub">Entrance {money(program.entrance_fee)}</small>}</td>
+            <td><span className={`status-badge ${program.is_published ? "published" : "draft"}`}>{program.is_published ? "Published" : "Draft"}</span></td>
+            <td><div className="table-actions" onClick={(e) => e.stopPropagation()}><button className="outline-btn" type="button" onClick={() => props.onEdit({ kind: "program", item: program })}><Edit3 size={14} /> Edit</button><button className="outline-btn danger-text-btn" type="button" onClick={() => { if (window.confirm(`Delete ${localized(program, "title")}?`)) void props.runMutation(() => api.delete(`/programs/${program.slug}/`), "Program deleted."); }}>Delete</button></div></td>
+          </tr>;
+        })}
+      </tbody></table></div> : <EmptyState title="No programs found" body={props.programs.length ? "Try another filter or search." : "Create a program to combine formations."} action={() => { setQuery(""); setCategoryId("all"); setTagId("all"); setCourseId("all"); setPublished("all"); if (!props.programs.length) props.onEdit({ kind: "program" }); }} />}
     </div>
   </>;
 }

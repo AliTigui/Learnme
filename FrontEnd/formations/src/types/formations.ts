@@ -261,6 +261,7 @@ export interface Payment {
   received_at: string;
   received_by_name: string;
   proforma_url?: string;
+  proforma_pdf_url?: string;
 }
 
 export interface ClassSession {

@@ -350,7 +350,7 @@ class Delivery(models.Model):
         CANCELLED = "CANCELLED", "Cancelled"
 
     sale = models.OneToOneField(Sale, on_delete=models.PROTECT, related_name="delivery")
-    provider = models.CharField(max_length=20, choices=Provider.choices, default=Provider.IN_HOUSE)
+    provider = models.CharField(max_length=20, choices=Provider.choices, default=Provider.YALIDINE)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     recipient_name = models.CharField(max_length=160)
     phone = models.CharField(max_length=40)

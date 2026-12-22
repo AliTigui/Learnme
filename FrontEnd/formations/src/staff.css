@@ -198,3 +198,23 @@ html[data-theme="dark"] body .formations-product .search-select-options button:h
 html[data-theme="dark"] body .formations-product .search-select-options button.active{background:#1f3a44;color:#8ed4e0}
 html[data-theme="dark"] body .formations-product .search-select-empty{color:#9db3bb}
 html[data-theme="dark"] body .formations-product .teacher-form-card{border-color:#2c4049}
+
+/* Receipt actions */
+.receipt-actions{display:flex;gap:6px;flex-wrap:wrap}
+.receipt-actions .outline-btn{padding:7px 10px;font-size:11px}
+
+/* Staff data tables (courses/programs/seasons/students) */
+.staff-data-table { width: 100%; border-collapse: collapse; }
+.staff-data-table th, .staff-data-table td { padding: 12px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid #e8eff2; font-size: 13px; }
+.staff-data-table th { font-size: 10px; font-weight: 800; color: #6b8590; text-transform: uppercase; letter-spacing: .06em; background: #f7fafb; }
+.staff-data-table .clickable-row { cursor: pointer; }
+.staff-data-table .clickable-row:hover { background: #f5fbfd; }
+.table-primary { display: flex; flex-direction: column; gap: 3px; }
+.table-primary b { color: #183d4f; font-size: 13px; }
+.table-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.table-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.table-actions .outline-btn { padding: 7px 10px; font-size: 11px; white-space: nowrap; }
+html[data-theme="dark"] body .formations-product .staff-data-table th { background: #15232b; color: #9cb2bc; border-color: #2c4049; }
+html[data-theme="dark"] body .formations-product .staff-data-table td { border-color: #2c4049; color: #d7e5ea; }
+html[data-theme="dark"] body .formations-product .staff-data-table .clickable-row:hover { background: #182a33; }
+html[data-theme="dark"] body .formations-product .table-primary b { color: #e6f1f4; }

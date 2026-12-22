@@ -687,14 +687,15 @@ class PaymentSerializer(serializers.ModelSerializer):
     enrollment_summary = serializers.SerializerMethodField()
     received_by_name = serializers.CharField(source="received_by.username", read_only=True)
     proforma_url = serializers.SerializerMethodField()
+    proforma_pdf_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
         fields = [
             "id", "enrollment_id", "enrollment_summary", "amount", "kind", "method", "reference", "note",
-            "received_at", "received_by_name", "proforma_url",
+            "received_at", "received_by_name", "proforma_url", "proforma_pdf_url",
         ]
-        read_only_fields = ["id", "enrollment_summary", "received_at", "received_by_name", "proforma_url"]
+        read_only_fields = ["id", "enrollment_summary", "received_at", "received_by_name", "proforma_url", "proforma_pdf_url"]
 
     def validate(self, attrs):
         enrollment = attrs.get("enrollment")
@@ -718,6 +719,9 @@ class PaymentSerializer(serializers.ModelSerializer):
 
     def get_proforma_url(self, obj):
         return f"/courses/payments/{obj.id}/proforma/"
+
+    def get_proforma_pdf_url(self, obj):
+        return f"/courses/payments/{obj.id}/proforma/pdf/"
 
 
 class ClassSessionSerializer(serializers.ModelSerializer):

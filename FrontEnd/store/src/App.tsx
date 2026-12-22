@@ -100,8 +100,9 @@ function initials(name: string): string {
 }
 
 function StatusPill({ value }: { value: string }) {
-  const key = value.toLowerCase().replaceAll('_', '-')
-  return <span className={`status-pill status-${key}`}>{value.replaceAll('_', ' ').toLowerCase()}</span>
+  const normalized = value === 'DELIVERED' ? 'COMPLETED' : value
+  const key = normalized.toLowerCase().replaceAll('_', '-')
+  return <span className={`status-pill status-${key}`}>{normalized.replaceAll('_', ' ').toLowerCase()}</span>
 }
 
 function ProductVisual({ product }: { product: Product }) {
@@ -236,6 +237,12 @@ function App() {
   const [saleDatePreset, setSaleDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM'>('ALL')
   const [saleDateFrom, setSaleDateFrom] = useState('')
   const [saleDateTo, setSaleDateTo] = useState('')
+
+  const [proformaQuery, setProformaQuery] = useState('')
+  const [proformaValidity, setProformaValidity] = useState('')
+  const [proformaDatePreset, setProformaDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM'>('ALL')
+  const [proformaDateFrom, setProformaDateFrom] = useState('')
+  const [proformaDateTo, setProformaDateTo] = useState('')
   const [customerSearch, setCustomerSearch] = useState('')
   const [posLines, setPosLines] = useState<SaleLine[]>([])
   const [posSearch, setPosSearch] = useState('')
@@ -248,7 +255,7 @@ function App() {
   const [checkoutFulfillment, setCheckoutFulfillment] = useState<'IN_STORE' | 'DELIVERY'>('IN_STORE')
   const [posCash, setPosCash] = useState('')
   const [posShipping, setPosShipping] = useState('0')
-  const [posDelivery, setPosDelivery] = useState({ recipient_name: '', phone: '', address_line: '', city: '', wilaya: '', provider: 'IN_HOUSE', tracking_number: '', estimated_delivery_date: '' })
+  const [posDelivery, setPosDelivery] = useState({ recipient_name: '', phone: '', address_line: '', city: '', wilaya: '', provider: 'YALIDINE', tracking_number: '', estimated_delivery_date: '' })
   const [customerCreateOpen, setCustomerCreateOpen] = useState(false)
   const [proformaCreateOpen, setProformaCreateOpen] = useState(false)
   const [proformaCustomer, setProformaCustomer] = useState('')
@@ -938,7 +945,7 @@ function App() {
         setNotice('Delivery marked returned. Stock has been restored automatically.')
       } else {
         await api(paths.store(`/deliveries/${sale.delivery.id}/`), { method: 'PATCH', body: JSON.stringify({ status }) })
-        setNotice(status === 'DELIVERED' ? 'Delivery confirmed. The order is now completed.' : 'Delivery status updated.')
+        setNotice(status === 'DELIVERED' ? 'Delivery marked as completed.' : status === 'RETURNED' ? 'Delivery marked as returned.' : 'Delivery status updated.')
       }
       await Promise.all([refreshStaffWorkspace(), refreshSales(), refreshProducts()])
     } catch (deliveryError) { setError(getError(deliveryError)) }
@@ -1460,7 +1467,7 @@ function App() {
               {posCustomerId && <button type="button" className="text-button pos-customer-clear" onClick={() => { setPosCustomerId(''); setPosCustomerQuery('') }}>Clear customer</button>}
             </div>
             <label className="field-label">Fulfilment<select value={posFulfillment} onChange={(event) => { const v = event.target.value as 'IN_STORE' | 'DELIVERY'; setPosFulfillment(v); if (v === 'IN_STORE') { setPosShipping('0'); setPosCash(''); } }}><option value="IN_STORE">Customer collects in store</option><option value="DELIVERY">Delivery</option></select></label>
-            {posFulfillment === 'DELIVERY' && <div className="delivery-form-fields"><div className="form-two-col"><label className="field-label">Recipient<input required value={posDelivery.recipient_name} onChange={(event) => setPosDelivery({ ...posDelivery, recipient_name: event.target.value })} /></label><label className="field-label">Phone<input required value={posDelivery.phone} onChange={(event) => setPosDelivery({ ...posDelivery, phone: event.target.value })} /></label></div><label className="field-label">Address<input required value={posDelivery.address_line} onChange={(event) => setPosDelivery({ ...posDelivery, address_line: event.target.value })} /></label><div className="form-two-col"><label className="field-label">City<input required value={posDelivery.city} onChange={(event) => setPosDelivery({ ...posDelivery, city: event.target.value })} /></label><label className="field-label">Wilaya<input required value={posDelivery.wilaya} onChange={(event) => setPosDelivery({ ...posDelivery, wilaya: event.target.value })} /></label></div><div className="form-two-col"><label className="field-label">Carrier<select value={posDelivery.provider} onChange={(event) => setPosDelivery({ ...posDelivery, provider: event.target.value })}><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other</option></select></label><label className="field-label">Tracking number<input value={posDelivery.tracking_number} onChange={(event) => setPosDelivery({ ...posDelivery, tracking_number: event.target.value })} /></label></div></div>}
+            {posFulfillment === 'DELIVERY' && <div className="delivery-form-fields"><div className="form-two-col"><label className="field-label">Recipient<input required value={posDelivery.recipient_name} onChange={(event) => setPosDelivery({ ...posDelivery, recipient_name: event.target.value })} /></label><label className="field-label">Phone<input required value={posDelivery.phone} onChange={(event) => setPosDelivery({ ...posDelivery, phone: event.target.value })} /></label></div><label className="field-label">Address<input required value={posDelivery.address_line} onChange={(event) => setPosDelivery({ ...posDelivery, address_line: event.target.value })} /></label><div className="form-two-col"><label className="field-label">City<input required value={posDelivery.city} onChange={(event) => setPosDelivery({ ...posDelivery, city: event.target.value })} /></label><label className="field-label">Wilaya<input required value={posDelivery.wilaya} onChange={(event) => setPosDelivery({ ...posDelivery, wilaya: event.target.value })} /></label></div><div className="form-two-col"><label className="field-label">Carrier<select value={posDelivery.provider} onChange={(event) => setPosDelivery({ ...posDelivery, provider: event.target.value })}><option value="YALIDINE">Yalidine</option></select></label><label className="field-label">Tracking number<input value={posDelivery.tracking_number} onChange={(event) => setPosDelivery({ ...posDelivery, tracking_number: event.target.value })} /></label></div></div>}
             <div className="pos-basket-head"><span>Basket</span>{posLines.length > 0 && <button className="pos-clear" type="button" onClick={() => setPosLines([])}>Clear all</button>}</div>
             <div className="pos-line-list">
               {posLines.map((line, index) => (
@@ -1548,7 +1555,12 @@ function App() {
   }
 
   function StaffDeliveries() {
-    const deliveryStatuses = ['PENDING', 'READY', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'RETURNED', 'FAILED']
+    const deliveryStatuses = [
+      { value: 'PENDING', label: 'Pending' },
+      { value: 'DELIVERED', label: 'Completed' },
+      { value: 'RETURNED', label: 'Returned' },
+    ]
+    const statusLabel = (value: string) => deliveryStatuses.find((s) => s.value === value)?.label || value.replaceAll('_', ' ')
     const focused = deliveryFocus ? (deliveries.find((d) => d.id === deliveryFocus.id) ?? deliveryFocus) : null
     const q = deliveryQuery.trim().toLowerCase()
     const filtered = deliveries.filter((sale) => {
@@ -1565,6 +1577,10 @@ function App() {
 
     if (focused) {
       const d = focused.delivery
+      const currentStatus = d?.status || 'PENDING'
+      const statusOptions = deliveryStatuses.some((s) => s.value === currentStatus)
+        ? deliveryStatuses
+        : [{ value: currentStatus, label: statusLabel(currentStatus) }, ...deliveryStatuses]
       return <>
         <div className="page-heading-row">
           <div><span className="page-kicker">DELIVERY DETAILS</span><h1>{focused.reference}</h1><p>{d?.recipient_name || focused.customer_name || 'Customer'} · {d?.phone || 'No phone'}</p></div>
@@ -1572,33 +1588,33 @@ function App() {
         </div>
 
         <section className="journal-summary-grid" aria-label="Delivery summary">
-          <div className="journal-summary-card"><span className="journal-summary-label">Status</span><strong style={{fontSize:'18px'}}>{(d?.status || 'PENDING').replaceAll('_',' ')}</strong><small>Current delivery status</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Status</span><strong style={{fontSize:'18px'}}>{statusLabel(currentStatus)}</strong><small>Current delivery status</small></div>
           <div className="journal-summary-card"><span className="journal-summary-label">Order total</span><strong>{money(focused.total)}</strong><small>{focused.items.length} item(s)</small></div>
-          <div className="journal-summary-card"><span className="journal-summary-label">Carrier</span><strong style={{fontSize:'18px'}}>{d?.provider_display || d?.provider || '—'}</strong><small>Delivery provider</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Carrier</span><strong style={{fontSize:'18px'}}>{d?.provider_display || d?.provider || 'Yalidine'}</strong><small>Delivery provider</small></div>
           <div className="journal-summary-card"><span className="journal-summary-label">Tracking</span><strong style={{fontSize:'16px'}}>{d?.tracking_number || 'Not assigned'}</strong><small>Tracking number</small></div>
         </section>
 
         <div className="delivery-detail-layout">
           <section className="panel-card">
-            <div className="panel-title-row"><div><span className="panel-kicker">RECIPIENT & ADDRESS</span><h2>Delivery information</h2></div><StatusPill value={d?.status || 'PENDING'} /></div>
+            <div className="panel-title-row"><div><span className="panel-kicker">RECIPIENT & ADDRESS</span><h2>Delivery information</h2></div><StatusPill value={currentStatus === 'DELIVERED' ? 'COMPLETED' : currentStatus} /></div>
             <div className="delivery-detail-grid">
               <div><small>Recipient</small><strong>{d?.recipient_name || '—'}</strong></div>
               <div><small>Phone</small><strong>{d?.phone || '—'}</strong></div>
               <div><small>Address</small><strong>{d?.address_line || '—'}</strong></div>
               <div><small>City / Wilaya</small><strong>{[d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</strong></div>
-              <div><small>Carrier</small><strong>{d?.provider_display || d?.provider || '—'}</strong></div>
+              <div><small>Carrier</small><strong>{d?.provider_display || d?.provider || 'Yalidine'}</strong></div>
               <div><small>Tracking number</small><strong>{d?.tracking_number || 'Not assigned'}</strong></div>
             </div>
           </section>
 
           <section className="panel-card">
             <div className="panel-title-row"><div><span className="panel-kicker">ACTIONS</span><h2>Update delivery</h2></div></div>
-            <label className="field-label">Status<select value={d?.status || 'PENDING'} onChange={(event) => void updateDelivery(focused, event.target.value)}>{deliveryStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}</select></label>
+            <label className="field-label">Status<select value={currentStatus} onChange={(event) => void updateDelivery(focused, event.target.value)}>{statusOptions.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label>
             <div className="delivery-detail-actions">
-              <button className="button button-secondary" type="button" onClick={() => void updateDelivery(focused, 'DELIVERED')}>Mark delivered</button>
+              <button className="button button-secondary" type="button" onClick={() => void updateDelivery(focused, 'DELIVERED')}>Mark completed</button>
               <button className="return-button" type="button" onClick={() => void updateDelivery(focused, 'RETURNED')}>Mark as returned ↶</button>
             </div>
-            <p className="form-hint">Mark <b>Delivered</b> when the customer received the parcel. Mark <b>Returned</b> only when products are back in store (stock is restored automatically).</p>
+            <p className="form-hint">Mark <b>Completed</b> when the customer received the parcel. Mark <b>Returned</b> only when products are back in store (stock is restored automatically).</p>
           </section>
         </div>
 
@@ -1616,14 +1632,14 @@ function App() {
         <div className="panel-title-row"><div><span className="panel-kicker">FILTERS</span><h2>Filter deliveries</h2></div>{hasFilters && <button className="text-button" type="button" onClick={() => { setDeliveryQuery(''); setDeliveryStatusFilter(''); setDeliveryProvider('') }}>Reset filters</button>}</div>
         <div className="journal-filter-grid">
           <label className="field-label">Search<input value={deliveryQuery} onChange={(e) => setDeliveryQuery(e.target.value)} placeholder="Reference, customer, recipient, address, tracking..." /></label>
-          <label className="field-label">Status<select value={deliveryStatusFilter} onChange={(e) => setDeliveryStatusFilter(e.target.value)}><option value="">All statuses</option>{deliveryStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}</select></label>
-          <label className="field-label">Carrier<select value={deliveryProvider} onChange={(e) => setDeliveryProvider(e.target.value)}><option value="">All carriers</option><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other</option></select></label>
+          <label className="field-label">Status<select value={deliveryStatusFilter} onChange={(e) => setDeliveryStatusFilter(e.target.value)}><option value="">All statuses</option>{deliveryStatuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label>
+          <label className="field-label">Carrier<select value={deliveryProvider} onChange={(e) => setDeliveryProvider(e.target.value)}><option value="">All carriers</option><option value="YALIDINE">Yalidine</option></select></label>
         </div>
       </section>
 
       <section className="panel-card table-panel">
         <div className="panel-title-row"><div><span className="panel-kicker">DELIVERIES</span><h2>{filtered.length} deliver{filtered.length === 1 ? 'y' : 'ies'}</h2></div><span className="mini-pill">{hasFilters ? 'FILTERED' : 'AWAITING CLOSURE'}</span></div>
-        {filtered.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Recipient</th><th>Phone</th><th>Address</th><th>Carrier</th><th>Tracking</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map((sale) => { const d = sale.delivery; return <tr key={sale.id} className="clickable-row" onClick={() => setDeliveryFocus(sale)}><td className="reference-cell">{sale.reference}</td><td><strong>{d?.recipient_name || sale.customer_name || '—'}</strong></td><td>{d?.phone || '—'}</td><td>{[d?.address_line, d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</td><td>{d?.provider_display || d?.provider || '—'}</td><td>{d?.tracking_number || '—'}</td><td className="amount-cell">{money(sale.total)}</td><td><StatusPill value={d?.status || 'PENDING'} /></td><td><div className="table-actions"><button type="button" onClick={(e) => { e.stopPropagation(); setDeliveryFocus(sale) }}>Open</button></div></td></tr> })}</tbody></table></div> : <EmptyState title={hasFilters ? "No deliveries match" : "No deliveries awaiting closure"} detail={hasFilters ? "Try changing or resetting filters." : "New delivery sales appear here until they are delivered, returned, or cancelled."} />}
+        {filtered.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Recipient</th><th>Phone</th><th>Address</th><th>Carrier</th><th>Tracking</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map((sale) => { const d = sale.delivery; return <tr key={sale.id} className="clickable-row" onClick={() => setDeliveryFocus(sale)}><td className="reference-cell">{sale.reference}</td><td><strong>{d?.recipient_name || sale.customer_name || '—'}</strong></td><td>{d?.phone || '—'}</td><td>{[d?.address_line, d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</td><td>{d?.provider_display || d?.provider || 'Yalidine'}</td><td>{d?.tracking_number || '—'}</td><td className="amount-cell">{money(sale.total)}</td><td><StatusPill value={d?.status === 'DELIVERED' ? 'COMPLETED' : (d?.status || 'PENDING')} /></td><td><div className="table-actions"><button type="button" onClick={(e) => { e.stopPropagation(); setDeliveryFocus(sale) }}>Open</button></div></td></tr> })}</tbody></table></div> : <EmptyState title={hasFilters ? "No deliveries match" : "No deliveries awaiting closure"} detail={hasFilters ? "Try changing or resetting filters." : "New delivery sales appear here until they are delivered, returned, or cancelled."} />}
       </section>
     </>
   }
@@ -1707,7 +1723,63 @@ function App() {
   }
 
   function StaffProformas() {
-    return <><div className="page-heading-row"><div><span className="page-kicker">QUOTATIONS & PROFORMA</span><h1>Proforma documents</h1><p>Prepare a quotation for a customer, agree the product prices, and download it as a PDF.</p></div><button className="button button-primary" type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>Create proforma <span>＋</span></button></div><section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">DOCUMENT REGISTER</span><h2>{proformas.length} quotations</h2></div><span className="mini-pill">PDF READY</span></div><p className="quotation-help">Valid while all product prices match the prices saved in the quotation.</p>{proformas.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Created</th><th>Amount</th><th>Validity</th><th>Document</th></tr></thead><tbody>{proformas.map(quote => <tr key={quote.id}><td className="reference-cell">{quote.reference}</td><td>{quote.customer_name}</td><td>{dateLabel(quote.created_at)}</td><td className="amount-cell">{money(quote.total)}</td><td><StatusPill value={quote.status} /></td><td><div className="invoice-actions"><a className="table-text-action" href={quote.document_url} target="_blank" rel="noopener noreferrer">View ↗</a><button className="table-text-action" type="button" onClick={() => void downloadProforma(quote)}>Download ↓</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No proforma documents" detail="Create a quotation for a customer. It will be saved here for future reference." />}</section></>
+    const inDateRange = (value: string) => {
+      if (proformaDatePreset === 'ALL') return true
+      const d = new Date(value)
+      if (Number.isNaN(d.getTime())) return false
+      const now = new Date()
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      if (proformaDatePreset === 'TODAY') return d >= start
+      if (proformaDatePreset === 'LAST_7') { const f = new Date(start); f.setDate(f.getDate() - 6); return d >= f }
+      if (proformaDatePreset === 'LAST_30') { const f = new Date(start); f.setDate(f.getDate() - 29); return d >= f }
+      if (proformaDatePreset === 'CUSTOM') {
+        if (proformaDateFrom && d < new Date(`${proformaDateFrom}T00:00:00`)) return false
+        if (proformaDateTo && d > new Date(`${proformaDateTo}T23:59:59.999`)) return false
+        return true
+      }
+      return true
+    }
+    const q = proformaQuery.trim().toLowerCase()
+    const rows = proformas.filter((quote) => {
+      if (proformaValidity && quote.status !== proformaValidity) return false
+      if (!inDateRange(quote.created_at)) return false
+      if (q) {
+        const hay = `${quote.reference} ${quote.customer_name || ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+    const hasFilters = !!(q || proformaValidity || proformaDatePreset !== 'ALL' || proformaDateFrom || proformaDateTo)
+    const total = rows.reduce((sum, quote) => sum + Number(quote.total || 0), 0)
+    const reset = () => { setProformaQuery(''); setProformaValidity(''); setProformaDatePreset('ALL'); setProformaDateFrom(''); setProformaDateTo('') }
+
+    return <>
+      <div className="page-heading-row"><div><span className="page-kicker">QUOTATIONS & PROFORMA</span><h1>Proforma documents</h1><p>Prepare a quotation for a customer, agree the product prices, and download it as a PDF.</p></div><button className="button button-primary" type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>Create proforma <span>＋</span></button></div>
+
+      <section className="journal-summary-grid" aria-label="Proforma summary">
+        <div className="journal-summary-card"><span className="journal-summary-label">Quotations</span><strong>{rows.length}</strong><small>{hasFilters ? `Filtered from ${proformas.length}` : 'All proforma documents'}</small></div>
+        <div className="journal-summary-card"><span className="journal-summary-label">Total value</span><strong>{money(total)}</strong><small>Value of listed quotations</small></div>
+        <div className="journal-summary-card is-earned"><span className="journal-summary-label">Valid</span><strong>{rows.filter((r) => r.status === 'VALID').length}</strong><small>Prices still match</small></div>
+        <div className="journal-summary-card"><span className="journal-summary-label">Invalid</span><strong className={rows.some((r) => r.status === 'INVALID') ? 'quantity-low' : ''}>{rows.filter((r) => r.status === 'INVALID').length}</strong><small>Need price review</small></div>
+      </section>
+
+      <section className="panel-card journal-filters">
+        <div className="panel-title-row"><div><span className="panel-kicker">FILTERS</span><h2>Filter proformas</h2></div>{hasFilters && <button className="text-button" type="button" onClick={reset}>Reset filters</button>}</div>
+        <div className="journal-filter-grid">
+          <label className="field-label">Search<input value={proformaQuery} onChange={(e) => setProformaQuery(e.target.value)} placeholder="Reference, customer..." /></label>
+          <label className="field-label">Validity<select value={proformaValidity} onChange={(e) => setProformaValidity(e.target.value)}><option value="">All</option><option value="VALID">Valid</option><option value="INVALID">Invalid (price changed)</option></select></label>
+          <label className="field-label">Date range<select value={proformaDatePreset} onChange={(e) => setProformaDatePreset(e.target.value as any)}><option value="ALL">All time</option><option value="TODAY">Today</option><option value="LAST_7">Last 7 days</option><option value="LAST_30">Last 30 days</option><option value="CUSTOM">Custom range</option></select></label>
+          {proformaDatePreset === 'CUSTOM' && <label className="field-label">From<input type="date" value={proformaDateFrom} onChange={(e) => setProformaDateFrom(e.target.value)} /></label>}
+          {proformaDatePreset === 'CUSTOM' && <label className="field-label">To<input type="date" value={proformaDateTo} onChange={(e) => setProformaDateTo(e.target.value)} /></label>}
+        </div>
+      </section>
+
+      <section className="panel-card table-panel">
+        <div className="panel-title-row"><div><span className="panel-kicker">DOCUMENT REGISTER</span><h2>{rows.length} quotation{rows.length === 1 ? '' : 's'}</h2></div><span className="mini-pill">{hasFilters ? 'FILTERED' : 'PDF READY'}</span></div>
+        <p className="quotation-help">Valid while all product prices match the prices saved in the quotation.</p>
+        {rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Created</th><th>Amount</th><th>Validity</th><th>Document</th></tr></thead><tbody>{rows.map(quote => <tr key={quote.id}><td className="reference-cell">{quote.reference}</td><td>{quote.customer_name || '—'}</td><td>{dateLabel(quote.created_at)}</td><td className="amount-cell">{money(quote.total)}</td><td><StatusPill value={quote.status} /></td><td><div className="invoice-actions"><a className="table-text-action" href={quote.document_url} target="_blank" rel="noopener noreferrer">View ↗</a><button className="table-text-action" type="button" onClick={() => void downloadProforma(quote)}>Download ↓</button></div></td></tr>)}</tbody></table></div> : <EmptyState title={hasFilters ? "No proformas match" : "No proforma documents"} detail={hasFilters ? "Try changing or resetting the filters." : "Create a quotation for a customer. It will be saved here for future reference."} />}
+      </section>
+    </>
   }
 
   function StaffKits() {
@@ -1741,7 +1813,7 @@ function App() {
               <label className="field-label">Phone number<input name="phone" placeholder="05 xx xx xx xx" required /></label>
               <label className="field-label">Address<input name="address_line" placeholder="Street, building, details" required /></label>
               <div className="form-two-col"><label className="field-label">City<input name="city" placeholder="City" required /></label><label className="field-label">Wilaya<input name="wilaya" placeholder="Wilaya" required /></label></div>
-              <label className="field-label">Delivery service<select name="provider"><option value="IN_HOUSE">Store delivery</option><option value="YALIDINE">Yalidine</option><option value="ALGERIA_POST">Algérie Poste</option><option value="OTHER">Other carrier</option></select></label>
+              <label className="field-label">Delivery service<select name="provider" defaultValue="YALIDINE"><option value="YALIDINE">Yalidine</option></select></label>
             </div> : <p className="pickup-note">Collect your order from the store. No delivery address or shipping fee is needed.</p>}
             <label className="field-label">Order note<textarea name="customer_note" rows={3} placeholder="Any details our team should know?" /></label>
             <button className="button button-primary full-button" type="submit" disabled={!cart?.items.length}>{checkingOut ? 'Submitting…' : 'Submit order request'} <span>→</span></button>
