@@ -12,7 +12,7 @@ from rest_framework_simplejwt.views import (
 )
 
 from .health import healthz
-from index.account import AccountView, AccountRegisterView, AccountSessionView, AccountLogoutView, AccountPasswordView, AccountPasswordView
+from index.account import AccountView, AccountRegisterView, AccountSessionView, AccountLogoutView, AccountPasswordView
 from index.profile import AccountProfileView
 
 
@@ -64,6 +64,7 @@ urlpatterns = [
     path("formations/", include("formations.urls", namespace="formations-legacy")),
     path("articles/", include("articles.urls")),
     path("management/", include("management.urls")),
+    path("exports/", include("exports.urls")),
     path("api/token/", TokenObtainPairView.as_view(), name="token-obtain"),
     path("api/register/", AccountRegisterView.as_view(), name="site-register"),
     path("api/account/", AccountView.as_view(), name="site-account"),

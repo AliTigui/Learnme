@@ -269,7 +269,7 @@ html[data-theme="dark"] .lm-theme-toggle { background: #12222a; border-color: va
 html[data-theme="dark"] .lm-lang-switch { background: #12222a; border-color: var(--line); box-shadow: none; }
 html[data-theme="dark"] .lm-lang-switch button { color: var(--muted); }
 html[data-theme="dark"] .lm-lang-switch button:hover { background: #1e3b45; color: var(--navy); }
-html[data-theme="dark"] .lm-lang-switch button.active { background: #25839a; color: #fff; }
+html[data-theme="dark"] .lm-lang-switch button.active { background: #1d6e85; color: #fff; }
 html[data-theme="dark"] .lm-site-nav a,
 html[data-theme="dark"] .lm-site-language button,
 html[data-theme="dark"] .lm-site-actions { color: var(--muted); }
@@ -303,25 +303,27 @@ html[data-theme="dark"] body :is(.card-meta, .level-dot + *, .program-level, .de
 
 /* Inputs and form controls */
 html[data-theme="dark"] body :is(input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]), select, textarea, .search-box, .sort-select, .taxonomy-control, .taxonomy-menu, .taxonomy-search, .select-menu-trigger, .multi-select-trigger) { background: #16262e; border-color: var(--line); color: var(--ink); }
-html[data-theme="dark"] body :is(input, textarea)::placeholder { color: #718892; }
+html[data-theme="dark"] body :is(input, textarea)::placeholder { color: #8ea6b1; }
 html[data-theme="dark"] body :is(.search-box input, .sort-select select) { background: transparent; color: var(--ink); }
 html[data-theme="dark"] body :is(.taxonomy-menu, .multi-select-panel, .select-menu-panel, .lm-account-menu) { background: #16262e; }
 html[data-theme="dark"] body :is(.taxonomy-menu-list > button, .multi-select-panel button, .select-menu-panel button) { color: var(--ink); }
 html[data-theme="dark"] body :is(.taxonomy-menu-list > button:hover, .multi-select-panel button:hover, .select-menu-panel button:hover) { background: var(--pale); }
 html[data-theme="dark"] body .taxonomy-menu-list > button.active { color: var(--navy); }
+html[data-theme="dark"] body .taxonomy-create-option { color: var(--navy) !important; background: #1a2c34; border-color: #2a4c58; }
+html[data-theme="dark"] body .select-menu-panel input { border-bottom-color: var(--line); }
 html[data-theme="dark"] body .taxonomy-chip { background: #1e3b45; color: var(--navy); }
 html[data-theme="dark"] body :is(.taxonomy-create-option, .filter-chip, .applied-filters .text-btn) { background: #16262e; border-color: var(--line); color: var(--navy); }
 
 /* Buttons */
-html[data-theme="dark"] body :is(.btn-primary, .button-primary, .button-dark, .small-add-button:hover) { background: #25839a; border-color: #25839a; color: #fff; }
-html[data-theme="dark"] body :is(.btn-primary, .button-primary, .button-dark):hover { background: #2f9bb4; }
+html[data-theme="dark"] body :is(.btn-primary, .button-primary, .button-dark, .small-add-button:hover) { background: #1d6e85; border-color: #1d6e85; color: #fff; }
+html[data-theme="dark"] body :is(.btn-primary, .button-primary, .button-dark):hover { background: #247d95; border-color: #247d95; color: #fff; }
 html[data-theme="dark"] body :is(.btn-outline, .outline-btn, .button-secondary, .button-ghost, .filter-toggle, .category-pills button, .category-pill, .sort-select, .card-share, .lm-theme-toggle) { background: #16262e; border-color: var(--line); color: var(--ink); }
 html[data-theme="dark"] body :is(.btn-outline, .outline-btn, .button-secondary, .button-ghost, .filter-toggle, .category-pills button, .card-share):hover { background: var(--pale); color: var(--navy); border-color: var(--navy); }
-html[data-theme="dark"] body :is(.filter-toggle.active, .filter-toggle.selected, .category-pills button.active, .category-pill.active) { background: #25839a; border-color: #25839a; color: #fff; }
+html[data-theme="dark"] body :is(.filter-toggle.active, .filter-toggle.selected, .category-pills button.active, .category-pill.active) { background: #1d6e85; border-color: #1d6e85; color: #fff; }
 html[data-theme="dark"] body :is(.text-btn, .text-button, .text-link, .back-link) { color: var(--navy); }
 html[data-theme="dark"] body .small-add-button { background: var(--pale); color: var(--navy); }
 html[data-theme="dark"] body .card-arrow { background: var(--pale); color: var(--navy); }
-html[data-theme="dark"] body .card-arrow:hover { background: #25839a; color: #fff; }
+html[data-theme="dark"] body .card-arrow:hover { background: #1d6e85; color: #fff; }
 
 /* Product visuals, tags and misc chips */
 html[data-theme="dark"] body :is(.product-card-visual, .product-focus-media, .image-fallback, .product-fallback, .product-visual-placeholder, .card-image, .program-image, .detail-no-photo, .upload-placeholder, .image-preview) { background: #16262e; }
@@ -367,7 +369,7 @@ html[data-theme="dark"] body .toast { background: #16262e; color: var(--ink); bo
 
 /* ---- Dark theme corrective overrides ---- */
 /* The skip link flips to a light accent with white text, so give it a solid teal. */
-html[data-theme="dark"] .lm-skip { background: #25839a; color: #fff; }
+html[data-theme="dark"] .lm-skip { background: #1d6e85; color: #fff; }
 
 /* Courses catalogue: prices and counts used hard-coded navy text. */
 html[data-theme="dark"] body :is(.results-meta b, .card-footer strong, .program-price strong, .detail-price strong, .count-pill) { color: var(--navy); }
@@ -391,8 +393,8 @@ html[data-theme="dark"] body .program-members button span { color: var(--navy); 
 html[data-theme="dark"] body .filter-note { background: #16262e; border: 1px solid var(--line); }
 html[data-theme="dark"] body .filter-note > span { background: #1e3b45; color: var(--navy); }
 html[data-theme="dark"] body .search-box > span { color: var(--muted); }
-html[data-theme="dark"] body .search-box button { background: #25839a; color: #fff; }
-html[data-theme="dark"] body .search-box button:hover { background: #2f9bb4; }
+html[data-theme="dark"] body .search-box button { background: #1d6e85; color: #fff; }
+html[data-theme="dark"] body .search-box button:hover { background: #247d95; }
 html[data-theme="dark"] body .customer-subnav { background: var(--paper); border-color: var(--line); }
 html[data-theme="dark"] body .customer-subnav-title { color: var(--muted); }
 html[data-theme="dark"] body .customer-subnav button { color: var(--muted); }
@@ -475,7 +477,7 @@ html[data-theme="dark"] body .breadcrumb strong { color: var(--ink-deep); }
 html[data-theme="dark"] body .breadcrumb a { color: var(--muted); }
 html[data-theme="dark"] body .filter-tabs { background: #16262e; border-color: var(--line); }
 html[data-theme="dark"] body .filter-tabs button { color: var(--muted); }
-html[data-theme="dark"] body .filter-tabs button.selected { background: #25839a; color: #fff; }
+html[data-theme="dark"] body .filter-tabs button.selected { background: #1d6e85; color: #fff; }
 html[data-theme="dark"] body .select-control { background: #16262e; border-color: var(--line); color: var(--muted); }
 html[data-theme="dark"] body .select-control select { color: var(--ink); }
 html[data-theme="dark"] body .stat-card strong { color: var(--ink-deep); }
@@ -630,7 +632,7 @@ html[data-theme="dark"] body .staff-sidebar nav button { color: var(--muted); }
 html[data-theme="dark"] body .staff-sidebar nav button:hover { background: #1a2c34; color: var(--navy); }
 html[data-theme="dark"] body .staff-sidebar nav button.active { background: #1a3a42; color: var(--navy); }
 html[data-theme="dark"] body .range-presets button { background: #16262e; border-color: var(--line); color: var(--ink); }
-html[data-theme="dark"] body .range-presets button.active { background: #25839a; border-color: #25839a; color: #fff; }
+html[data-theme="dark"] body .range-presets button.active { background: #1d6e85; border-color: #1d6e85; color: #fff; }
 html[data-theme="dark"] body .range-dates label { color: var(--muted); }
 html[data-theme="dark"] body .range-dates input { background: #16262e; border-color: var(--line); color: var(--ink); }
 html[data-theme="dark"] body .insight-row button:hover { background: #1a2c34; border-color: #3a7d8c; }
@@ -648,3 +650,20 @@ html[data-theme="dark"] body .formations-product :is(.portal-tabs, .portal-tabs 
 html[data-theme="dark"] body .formations-product :is(.apply-summary b, .portal-stats b, .application-info b, .saved-item b) { color: var(--ink); }
 html[data-theme="dark"] body .formations-product .portal-tabs button.active { color: #85cad8; border-color: #85cad8; }
 html[data-theme="dark"] body .formations-product :is(.icon-btn, .choice-list label:hover) { background: #1a2c34; border-color: #38515e; color: var(--ink); }
+
+/* Portalled POS customer picker (rendered on document.body) */
+html[data-theme="dark"] body .pos-customer-menu { background: #16262e; border-color: var(--line); box-shadow: 0 16px 34px rgba(0, 0, 0, .42); color-scheme: dark; }
+html[data-theme="dark"] body .pos-customer-trigger { background: #16262e; border-color: var(--line); color: var(--ink); }
+html[data-theme="dark"] body .pos-customer-trigger small { color: var(--muted); }
+html[data-theme="dark"] body .pos-customer-search { background: #102027; border-color: var(--line); color: var(--ink); }
+html[data-theme="dark"] body .pos-customer-search::placeholder { color: #8ea6b1; }
+html[data-theme="dark"] body .pos-customer-option { color: var(--ink); background: transparent; }
+html[data-theme="dark"] body .pos-customer-option:hover,
+html[data-theme="dark"] body .pos-customer-option.selected { background: #1e3b45; }
+html[data-theme="dark"] body .pos-customer-option strong { color: var(--ink-deep); }
+html[data-theme="dark"] body .pos-customer-option small { color: var(--muted); }
+html[data-theme="dark"] body .pos-customer-empty { color: var(--muted); }
+html[data-theme="dark"] body .pos-customer-clear { color: var(--navy); }
+
+/* Anchored dropdown option rows never squish when the list scrolls internally. */
+.select-menu-options > *, .search-select-options > *, .pos-customer-options > *, .taxonomy-menu-list > * { flex-shrink: 0; }

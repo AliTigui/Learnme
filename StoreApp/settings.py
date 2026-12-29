@@ -78,6 +78,12 @@ ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
     "localhost,127.0.0.1",
 )
+# Keep loopback available for container/orchestrator HTTP health checks even when
+# DJANGO_ALLOWED_HOSTS is restricted to an exact public domain in production.
+if "*" not in ALLOWED_HOSTS:
+    for loopback_host in ("localhost", "127.0.0.1"):
+        if loopback_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(loopback_host)
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # LAN/hotspot access: add this machine's own IPv4 addresses so phones and other
@@ -112,6 +118,9 @@ if env_bool("DJANGO_USE_HTTPS", False):
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
+    # Internal Docker/host health checks probe http://127.0.0.1:8000/healthz/
+    # without an X-Forwarded-Proto header; never redirect them to HTTPS.
+    SECURE_REDIRECT_EXEMPT = ["^healthz/$"]
     SECURE_HSTS_SECONDS = env_int("DJANGO_SECURE_HSTS_SECONDS", 31536000)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
@@ -151,6 +160,7 @@ INSTALLED_APPS = [
     'courses',
     'articles',
     'management',
+    'exports',
     'rest_framework',
 ]
 
@@ -217,6 +227,8 @@ def database_from_url(url):
             "PASSWORD": unquote(parsed.password or ""),
             "HOST": parsed.hostname or "",
             "PORT": str(parsed.port or ""),
+            "CONN_MAX_AGE": env_int("DJANGO_DB_CONN_MAX_AGE", 60),
+            "CONN_HEALTH_CHECKS": True,
             "OPTIONS": options,
         }
     if scheme == "sqlite":
@@ -293,7 +305,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'Africa/Algiers')
 
 USE_I18N = True
 

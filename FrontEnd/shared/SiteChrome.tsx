@@ -21,6 +21,7 @@ const workspaces = [
   ['/admin/', 'Overview', 'نظرة عامة'], ['/courses/?workspace=1', 'Courses', 'الدورات'],
   ['/store/?workspace=1', 'Store', 'المتجر'], ['/stock/', 'Stock', 'المخزون'],
   ['/articles/?view=manage', 'Articles', 'المقالات'], ['/management/', 'Team', 'الفريق'],
+  ['/exports/', 'Export Center', 'مركز التصدير'],
 ]
 
 export function SiteHeader({ current, lang, onLanguage, actions, onLogin, staff }: {

@@ -1,6 +1,6 @@
 :root {
   --ink: #183447;
-  --muted: #728390;
+  --muted: #546573;
   --line: #e6edf0;
   --paper: #ffffff;
   --canvas: #f5f8fa;
@@ -247,3 +247,143 @@ a.brand-lockup:hover { opacity: .86; }
 @media (max-width: 560px) {
   .workspace-shortcuts { grid-template-columns: 1fr; gap: 8px; margin-bottom: 18px; }
 }
+
+/* ---- Light theme contrast pass (WCAG AA >= 4.5:1) ---- */
+.breadcrumb, .breadcrumb a, .breadcrumb b { color: #546a77; }
+.today-label, .user-copy span { color: #536773; }
+.brand-lockup small, .modal-heading p { color: #536573; }
+.sidebar-label { color: #546573; }
+.nav-item { color: #4d6572; }
+.nav-item svg { color: #546a77; }
+.nav-item.active, .nav-item.active svg { color: #06657e; }
+.nav-count { color: #8a5412; }
+.avatar { color: #065f7b; }
+.privacy-note p { color: #556673; }
+.signout { color: #546a77; }
+.welcome-row p { color: #546573; }
+.eyebrow { color: #0b6b86; }
+.stat-card span, .stat-card small, .section-toolbar p { color: #546573; }
+.stat-icon-blue { color: #0b6b86; }
+.stat-icon-amber { color: #8a5410; }
+.stat-icon-green { color: #1c6b49; }
+.select-control { color: #546573; }
+.filter-tabs button, .segmented-control button { color: #4f6070; }
+.filter-tabs button.selected, .segmented-control button.selected { color: #fff; background: #15546a; }
+.task-description, .reminder-main > p { color: #4f626e; }
+.status-open { color: #066680; }
+.status-overdue { color: #8a5410; }
+.status-done { color: #1c6b49; }
+.task-meta, .deadline-label, .reminder-created, .task-meta svg { color: #556673; }
+.task-completed .task-title-line h3, .reminder-completed .reminder-title-line h3 { color: #536470; }
+.task-completed .task-description, .reminder-completed .reminder-main > p { color: #5a6b77; }
+.deadline-overdue { color: #a3453b; }
+.empty-state p, .page-footer, .loading-panel, .access-card p, .pagination-row, .startup-screen { color: #556673; }
+.alert-error { color: #8a3b3b; }
+.form-field small { color: #556673; }
+.form-field input::placeholder, .form-field textarea::placeholder { color: #5d6f7c; }
+.field-note { color: #835c1c !important; }
+.form-error { color: #9c3636; }
+.workspace-shortcut-copy small, .workspace-shortcut-arrow { color: #556673; }
+.workspace-shortcut-icon { color: #06657e; }
+.lm-record-form p, .lm-table-scroll th { color: #546573; }
+.lm-record-form [role=alert] { color: #9c3636; }
+
+/* ---- Dark theme (Management workspace & portalled modals) ---- */
+html[data-theme="dark"] body { background: #0f1c22; color: #dbe8ec; }
+html[data-theme="dark"] body .app-shell { background: #0f1c22; color: #dbe8ec; }
+html[data-theme="dark"] body .sidebar { background: #12222a; border-color: #263b45; color: #b8ccd4; }
+html[data-theme="dark"] body .brand-lockup { border-color: #263b45; }
+html[data-theme="dark"] body .brand-lockup strong { color: #e6f0f4; }
+html[data-theme="dark"] body .brand-lockup small { color: #9db3bc; }
+html[data-theme="dark"] body .sidebar-label { color: #8ea6b1; }
+html[data-theme="dark"] body .nav-item { color: #b8ccd4; }
+html[data-theme="dark"] body .nav-item svg { color: #8ea6b1; }
+html[data-theme="dark"] body .nav-item:hover { background: #1a2c34; color: #e6f0f4; }
+html[data-theme="dark"] body .nav-item.active { background: #1e3b45; color: #9ad9e6; }
+html[data-theme="dark"] body .nav-item.active svg { color: #9ad9e6; }
+html[data-theme="dark"] body .nav-count { background: #2b2517; color: #f0c67e; }
+html[data-theme="dark"] body .privacy-note { background: #16262e; border: 1px solid #2a3f48; }
+html[data-theme="dark"] body .privacy-note strong { color: #dbe8ec; }
+html[data-theme="dark"] body .privacy-note p { color: #9db3bc; }
+html[data-theme="dark"] body .sidebar-user { border-color: #263b45; }
+html[data-theme="dark"] body .avatar { background: #1e3b45; color: #9ad9e6; }
+html[data-theme="dark"] body .user-copy strong { color: #e6f0f4; }
+html[data-theme="dark"] body .user-copy span { color: #9db3bc; }
+html[data-theme="dark"] body .icon-button { color: #adc0c9; }
+html[data-theme="dark"] body .icon-button:hover { color: #9ad9e6; background: #1a2c34; }
+html[data-theme="dark"] body .topbar { background: #12222a; border-color: #263b45; }
+html[data-theme="dark"] body .breadcrumb, html[data-theme="dark"] body .today-label { color: #9db3bc; }
+html[data-theme="dark"] body .breadcrumb strong { color: #dbe8ec; }
+html[data-theme="dark"] body .eyebrow { color: #6fc9dc; }
+html[data-theme="dark"] body .welcome-row h1 { color: #e6f0f4; }
+html[data-theme="dark"] body .welcome-row p { color: #9db3bc; }
+html[data-theme="dark"] body .section-toolbar h2 { color: #e6f0f4; }
+html[data-theme="dark"] body .section-toolbar p { color: #9db3bc; }
+html[data-theme="dark"] body .button-primary { background: #1d6e85; border-color: #1d6e85; color: #fff; }
+html[data-theme="dark"] body .button-primary:hover { background: #247d95; border-color: #247d95; color: #fff; }
+html[data-theme="dark"] body :is(.button-quiet, .button-outline, .refresh-button) { background: #16262e; color: #dbe8ec; border-color: #344c57; }
+html[data-theme="dark"] body :is(.button-quiet, .button-outline, .refresh-button):hover { background: #1a2c34; color: #9ad9e6; border-color: #3d5a66; }
+html[data-theme="dark"] body .stat-card, html[data-theme="dark"] body .task-card, html[data-theme="dark"] body .reminder-card, html[data-theme="dark"] body .access-card {
+  background: #15232b; color: #dbe8ec; border-color: #2a3f48; box-shadow: none;
+}
+html[data-theme="dark"] body .task-card:hover, html[data-theme="dark"] body .reminder-card:hover { border-color: #3b5864; }
+html[data-theme="dark"] body .stat-card strong, html[data-theme="dark"] body .task-title-line h3, html[data-theme="dark"] body .reminder-title-line h3 { color: #e6f0f4; }
+html[data-theme="dark"] body .stat-card span, html[data-theme="dark"] body .stat-card small, html[data-theme="dark"] body .task-meta, html[data-theme="dark"] body .deadline-label, html[data-theme="dark"] body .reminder-created { color: #9db3bc; }
+html[data-theme="dark"] body .stat-icon-blue, html[data-theme="dark"] body .empty-icon { background: #17353f; color: #7fd4e6; }
+html[data-theme="dark"] body .stat-icon-amber { background: #2b2517; color: #f0c67e; }
+html[data-theme="dark"] body .stat-icon-green { background: #163028; color: #8fe0b8; }
+html[data-theme="dark"] body .task-description, html[data-theme="dark"] body .reminder-main > p { color: #adc0c9; }
+html[data-theme="dark"] body .task-check, html[data-theme="dark"] body .reminder-check { background: #0f1c22; border-color: #46626e; }
+html[data-theme="dark"] body .task-check.checked, html[data-theme="dark"] body .reminder-check.checked { background: #1d6e85; border-color: #1d6e85; color: #fff; }
+html[data-theme="dark"] body .status-open { background: #17353f; color: #8ed8e8; }
+html[data-theme="dark"] body .status-overdue { background: #2b2517; color: #f0c67e; }
+html[data-theme="dark"] body .status-done { background: #163028; color: #8fe0b8; }
+html[data-theme="dark"] body .empty-state { background: rgba(21,35,43,.7); border-color: #344d58; }
+html[data-theme="dark"] body .empty-state h3 { color: #e6f0f4; }
+html[data-theme="dark"] body .empty-state p, html[data-theme="dark"] body .page-footer { color: #9db3bc; }
+html[data-theme="dark"] body .page-footer { border-color: #263b45; }
+html[data-theme="dark"] body .alert-error { background: #3a1f24; color: #f2b8b8; border-color: #5d333a; }
+html[data-theme="dark"] body .select-control { background: #16262e; border-color: #344c57; color: #9db3bc; }
+html[data-theme="dark"] body .select-control select { color: #dbe8ec; background: transparent; }
+html[data-theme="dark"] body .select-control select option { background: #16262e; color: #dbe8ec; }
+html[data-theme="dark"] body .filter-tabs, html[data-theme="dark"] body .segmented-control { background: #0f1c22; border-color: #2a3f48; }
+html[data-theme="dark"] body .filter-tabs button, html[data-theme="dark"] body .segmented-control button { color: #adc0c9; }
+html[data-theme="dark"] body .filter-tabs button.selected, html[data-theme="dark"] body .segmented-control button.selected { background: #1d6e85; color: #fff; }
+html[data-theme="dark"] body .card-actions .danger-action:hover { background: #3a1f24; color: #f2b8b8; border-color: #5d333a; }
+html[data-theme="dark"] body .startup-screen { background: #0f1c22; color: #9db3bc; }
+html[data-theme="dark"] body .access-card h1 { color: #e6f0f4; }
+html[data-theme="dark"] body .access-card p { color: #adc0c9; }
+html[data-theme="dark"] body .toast { z-index: 5000; background: #1d3540; color: #e6f0f4; }
+
+/* Portalled Management modal cards */
+html[data-theme="dark"] body .modal-backdrop { background: rgba(5,14,18,.72); }
+html[data-theme="dark"] body .modal-card { background: #15232b; color: #dbe8ec; border-color: #2a3f48; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+html[data-theme="dark"] body .modal-card .modal-heading h2 { color: #e8f2f5; }
+html[data-theme="dark"] body .modal-card .modal-heading p { color: #9db3bc; }
+html[data-theme="dark"] body .modal-card .modal-heading .icon-button:disabled { opacity: .5; }
+html[data-theme="dark"] body .modal-card .form-field > span { color: #c3d6de; }
+html[data-theme="dark"] body .modal-card .form-field small { color: #8ea6b1; }
+html[data-theme="dark"] body .modal-card .form-field input,
+html[data-theme="dark"] body .modal-card .form-field textarea,
+html[data-theme="dark"] body .modal-card .form-field select {
+  background: #0f1c22; color: #e3eff3; border-color: #344d58;
+}
+html[data-theme="dark"] body .modal-card .form-field input::placeholder,
+html[data-theme="dark"] body .modal-card .form-field textarea::placeholder { color: #8ea6b1; }
+html[data-theme="dark"] body .breadcrumb b { color: #9db3bc; }
+html[data-theme="dark"] body .modal-card .icon-button { background: transparent; color: #c3d6de; }
+html[data-theme="dark"] body .modal-card .icon-button:hover { background: #1a2c34; color: #9ad9e6; }
+html[data-theme="dark"] body .pagination-row { color: #9db3bc; }
+html[data-theme="dark"] body .lm-record-form p, html[data-theme="dark"] body .lm-table-scroll th { color: #9db3bc; }
+html[data-theme="dark"] body .task-completed .task-title-line h3,
+html[data-theme="dark"] body .reminder-completed .reminder-title-line h3 { color: #b8ccd4; }
+html[data-theme="dark"] body .task-completed .task-description,
+html[data-theme="dark"] body .reminder-completed .reminder-main > p { color: #9db3bc; }
+html[data-theme="dark"] body .modal-card .form-field input:focus,
+html[data-theme="dark"] body .modal-card .form-field textarea:focus,
+html[data-theme="dark"] body .modal-card .form-field select:focus { border-color: #4da8bc; box-shadow: 0 0 0 3px rgba(77,168,188,.18); }
+html[data-theme="dark"] body .modal-card select option { background: #0f1c22; color: #e3eff3; }
+html[data-theme="dark"] body .modal-card .modal-actions { border-color: #2a3f48; }
+html[data-theme="dark"] body .modal-card .form-error { background: #3a1f24; color: #f2b8b8; border-color: #5d333a; }
+html[data-theme="dark"] body .modal-card .field-note { color: #e3b56d !important; }
+html[data-theme="dark"] body .modal-card button:disabled { cursor: not-allowed; opacity: .6; }

@@ -415,6 +415,11 @@ class DeliverySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "sale", "management_task", "created_at", "updated_at"]
 
+    def validate_provider(self, value):
+        if value != Delivery.Provider.YALIDINE:
+            raise serializers.ValidationError("Only Yalidine is available as a delivery carrier.")
+        return value
+
 
 class ProformaItemSerializer(serializers.ModelSerializer):
     line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)

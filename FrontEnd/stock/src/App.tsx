@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import ProductFormModal from "./components/ProductFormModal";
 import ProductCategories from "./components/ProductCategories";
+import Modal from "./components/Modal";
 import Locations from "./components/Locations";
 import SearchSelect from "./components/SearchSelect";
 import { useI18n } from "./lib/i18n";
 import { SiteHeader, SiteFooter } from "../../shared/SiteChrome";
+import { downloadExcel } from "../../shared/exportExcel";
 import { getAccount } from "../../shared/account";
 import { currentLanguage, localized, translate } from "../../shared/localizer";
 import { imageUrl, stockApi } from "./lib/api";
@@ -41,6 +43,32 @@ function StockWorkspace() {
   const [saving, setSaving] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
   const [productError, setProductError] = useState("");
+  const [exportingView, setExportingView] = useState(false);
+  async function exportCurrentView() {
+    if (exportingView) return;
+    setExportingView(true);
+    setProductError("");
+    try {
+      if (view === "stock") {
+        await downloadExcel("/exports/xlsx/stock.products/", {
+          q: search.trim(),
+          block: selectedBlock,
+          subblock: selectedSubblock,
+          category: selectedCategory,
+          subcategory: selectedSubcategory,
+        }, "learnme-stock-products.xlsx");
+      } else if (view === "locations") {
+        await downloadExcel("/exports/xlsx/stock.locations/", undefined, "learnme-stock-locations.xlsx");
+      } else {
+        await downloadExcel("/exports/xlsx/stock.categories/", undefined, "learnme-stock-categories.xlsx");
+      }
+      setNotice("Excel file downloaded.");
+    } catch (error) {
+      setProductError(error instanceof Error ? error.message : "Could not export Excel file.");
+    } finally {
+      setExportingView(false);
+    }
+  }
   const [notice, setNotice] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -335,6 +363,7 @@ function StockWorkspace() {
         {directoryError && <p className="sidebar-error">{directoryError}</p>}
 
         <div className="sidebar-bottom">
+          <a className="button button-secondary" href="/exports/" style={{ width: "100%", justifyContent: "center", marginBottom: 10 }}>Export Center ↗</a>
           <div className="sidebar-tip-mark">i</div>
           <div><strong>Stock tip</strong><p>Keep product references unique and product descriptions informative.</p></div>
         </div>
@@ -352,10 +381,18 @@ function StockWorkspace() {
               <h1>{view === 'stock' ? 'Stock overview' : view === 'locations' ? 'Locations' : 'Categories'}</h1>
               <p>{view === 'stock' ? 'Manage your products and organize your storage locations.' : view === 'locations' ? 'Manage blocks and subblocks. Use the left sidebar to filter products by location.' : 'Manage product categories and subcategories.'}</p>
             </div>
-            {view === 'stock' && <button className="button button-primary add-product-button" type="button" onClick={startCreate}>
-              <span className="button-plus">＋</span> Add product
-            </button>}
+            <div className="page-heading-actions" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <button className="button button-secondary" type="button" onClick={() => void exportCurrentView()} disabled={exportingView}>
+                {exportingView ? "Exporting…" : "Export Excel ↓"}
+              </button>
+              {view === 'stock' && <button className="button button-primary add-product-button" type="button" onClick={startCreate}>
+                <span className="button-plus">＋</span> Add product
+              </button>}
+            </div>
           </section>
+
+          {view !== 'stock' && notice && <div className="notice-banner" role="status"><span>✓</span>{notice}<button type="button" onClick={() => setNotice("")}>×</button></div>}
+          {view !== 'stock' && productError && <div className="error-banner" role="alert"><span>!</span><div>{productError}</div><button type="button" onClick={() => setProductError("")}>Dismiss</button></div>}
 
           {view === 'locations' && <Locations blocks={blocks} subblocks={subblocks} refresh={loadDirectory} page />}
           {view === 'categories' && <ProductCategories categories={categories} refresh={loadDirectory} page />}
@@ -531,17 +568,16 @@ function StockWorkspace() {
         onRefresh={loadDirectory}
       />
 
-      {adjustProduct && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !adjustSaving) setAdjustProduct(null); }}>
-        <section className="product-modal" role="dialog" aria-modal="true" aria-labelledby="adjust-stock-title" style={{ maxWidth: 520 }}>
-          <div className="modal-header">
-            <div>
-              <p className="eyebrow">QUICK STOCK FIX</p>
-              <h2 id="adjust-stock-title">Adjust stock quantity</h2>
-              <p className="modal-subtitle">{localized(adjustProduct, "name", lang)} · {adjustProduct.reference}</p>
-            </div>
-            <button className="icon-button modal-close" type="button" onClick={() => setAdjustProduct(null)} disabled={adjustSaving} aria-label="Close">×</button>
-          </div>
-          <form className="modal-form" onSubmit={saveAdjust}>
+      {adjustProduct && (
+        <Modal
+          narrow
+          eyebrow="QUICK STOCK FIX"
+          title="Adjust stock quantity"
+          subtitle={`${localized(adjustProduct, "name", lang)} · ${adjustProduct.reference}`}
+          closeDisabled={adjustSaving}
+          onClose={() => { if (!adjustSaving) setAdjustProduct(null); }}
+        >
+          <form className="modal-form adjust-stock-form" onSubmit={saveAdjust}>
             <div className="form-grid">
               <label className="field">
                 <span>Current quantity</span>
@@ -563,8 +599,8 @@ function StockWorkspace() {
               <button type="submit" className="button button-primary" disabled={adjustSaving}>{adjustSaving ? "Saving..." : "Save quantity"}</button>
             </div>
           </form>
-        </section>
-      </div>}
+        </Modal>
+      )}
     </div>
   );
 }

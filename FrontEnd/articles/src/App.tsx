@@ -1,15 +1,15 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Clock3, Edit3, Plus, Search, Share2, SlidersHorizontal, Star, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Clock3, Download, Edit3, Plus, Search, Share2, SlidersHorizontal, Star, Trash2, X } from 'lucide-react'
 import DOMPurify from 'dompurify'
 import { useI18n } from './lib/i18n'
 import { translate } from '../../shared/localizer'
 import { SiteHeader, SiteFooter } from '../../shared/SiteChrome'
+import { exportTableToExcel } from '../../shared/exportExcel'
 import { allPages, api, articleHref, editHref, errorMessage, home } from './lib/api'
 import type { Article, Page, Stats, Taxonomy, User } from './types'
 import ArticleCard, { Cover } from './components/ArticleCard'
 import TaxonomySelect from './components/TaxonomySelect'
 import { articleLanguage, articleText, dateLabel } from './lib/article'
-import './App.css'
 
 const ArticleEditor = lazy(() => import('./components/ArticleEditor'))
 const params = new URLSearchParams(window.location.search)
@@ -267,6 +267,7 @@ function Manage({ categories, tags }: { categories: Taxonomy[]; tags: Taxonomy[]
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState<number | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [deleting, setDeleting] = useState<number | null>(null)
   const [now] = useState(() => Date.now())
   const categoryKey = categorySlugs.join(',')
@@ -291,6 +292,37 @@ function Manage({ categories, tags }: { categories: Taxonomy[]; tags: Taxonomy[]
       .catch(err => { if (!controller.signal.aborted) setResult({ key: requestKey, value: null, error: errorMessage(err) }) })
     return () => controller.abort()
   }, [status, query, page, categoryKey, tagKey, requestKey])
+  async function exportArticles() {
+    if (exporting) return
+    setExporting(true)
+    setError('')
+    try {
+      const params = new URLSearchParams({ status, q: query, ordering: '-updated_at' })
+      if (categoryKey) params.set('category', categoryKey)
+      if (tagKey) params.set('tag', tagKey)
+      const items = await allPages<Article>(`/articles/?${params}`)
+      const nowMs = Date.now()
+      await exportTableToExcel('learnme-articles.xlsx',
+        ['ID', 'Title', 'Title (AR)', 'Slug', 'Status', 'Language', 'Categories', 'Tags', 'Author', 'Featured', 'Reading time (min)', 'Published at', 'Created at', 'Updated at'],
+        items.map((a) => {
+          const scheduled = a.is_published && a.published_at && Date.parse(a.published_at) > nowMs
+          return [
+            a.id, a.title, a.title_ar || '', a.slug,
+            scheduled ? 'Scheduled' : a.is_published ? 'Published' : 'Draft',
+            a.language === 'both' ? 'EN / AR' : a.language.toUpperCase(),
+            (a.categories || []).map((c) => c.name).join(', '),
+            (a.tags || []).map((t) => t.name).join(', '),
+            a.author_name || '', a.is_featured ? 'Yes' : 'No', a.reading_time,
+            a.published_at ? dateLabel(a.published_at, 'en') : '',
+            dateLabel(a.created_at, 'en'), dateLabel(a.updated_at, 'en'),
+          ]
+        }), 'Articles')
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setExporting(false)
+    }
+  }
   async function mutate(article: Article, action: 'feature' | 'delete') {
     setBusy(article.id); setError('')
     try {
@@ -304,7 +336,10 @@ function Manage({ categories, tags }: { categories: Taxonomy[]; tags: Taxonomy[]
   return <main className="lm-wrap manage-page" data-no-translate>
     <a className="back-link" href={home}><ArrowLeft size={16} />{tr('Back to the journal', 'العودة إلى المدونة')}</a>
     <div className="page-heading"><div><span className="section-kicker">{tr('EDITORIAL STUDIO', 'استوديو التحرير')}</span><h1>{tr('Your stories, organised.', 'مقالاتك، بكل تنظيم.')}</h1><p>{tr('A home for every idea, from first draft to published guide.', 'مساحة لكل فكرة، من المسودة الأولى إلى الدليل المنشور.')}</p></div>
-      <a className="btn btn-primary" href={`${home}?view=new`}><Plus size={18} />{tr('Write an article', 'كتابة مقال')}</a></div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" className="btn btn-outline" onClick={() => void exportArticles()} disabled={exporting}><Download size={17} />{exporting ? tr('Exporting…', 'جارٍ التصدير…') : tr('Export Excel', 'تصدير Excel')}</button>
+        <a className="btn btn-primary" href={`${home}?view=new`}><Plus size={18} />{tr('Write an article', 'كتابة مقال')}</a>
+      </div></div>
     <div className="stats-grid">{([
       ['total', tr('All articles', 'كل المقالات')], ['published', tr('Published', 'منشور')], ['drafts', tr('Drafts', 'مسودات')], ['scheduled', tr('Scheduled', 'مجدول')],
     ] as const).map(([key, label]) => <div className="panel stat-card" key={key}><span>{label}</span><strong>{stats?.[key] ?? '—'}</strong></div>)}</div>

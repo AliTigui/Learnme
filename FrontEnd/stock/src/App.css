@@ -529,3 +529,26 @@ html[data-theme="dark"] body .manager-select:focus-visible { outline: 2px solid 
 .manager-page-panel .muted { padding: 14px 12px; color: #7b8d91; font-size: 12px; }
 .manager-page-panel .error-banner, .manager-page-panel .notice-banner { margin-bottom: 12px; }
 @media (max-width: 900px) { .manager-page-panel { padding: 16px; } .manager-page-panel .manager-list { max-height: 320px; } }
+
+/* Modal-based location & category forms */
+.product-modal-narrow { width: min(560px, 100%); }
+.product-modal-narrow .modal-header p { font-size: 12px; line-height: 1.5; color: #6d8591; max-width: 430px; }
+.product-modal-narrow .modal-body { padding: 20px 24px 22px; }
+.modal-form-fields { display: flex; flex-direction: column; gap: 14px; }
+.product-modal-narrow .field { font-size: 12px; font-weight: 600; gap: 7px; color: #45606d; }
+.product-modal-narrow .field input, .product-modal-narrow .field select { font-size: 13px; min-height: 42px; padding: 10px 12px; font-weight: 400; }
+.product-modal-narrow .field small { font-size: 11px; color: #a34545; }
+.modal-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+.modal-actions .button { min-height: 40px; padding: 0 18px; font-size: 13px; }
+.modal-form-error { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #fff2f0; color: #a34545; font-size: 12px; border: 1px solid #f5d5d0; }
+.modal-backdrop .manager-form { margin: 0; padding: 0; border: 0; background: transparent; }
+html[data-theme="dark"] .modal-form-error { background: #2b1d1f; color: #f0b4b4; border-color: #553436; }
+html[data-theme="dark"] .product-modal-narrow .field { color: #c3d4da; }
+html[data-theme="dark"] .product-modal-narrow .modal-header p { color: #9db3bb; }
+
+/* Product form & stock adjustment inside shared Modal */
+.product-form-modal-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.product-form-modal-body .product-form { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.adjust-stock-form .modal-footer { position: static; margin: 16px 0 0; padding: 14px 0 0; background: transparent; }
+.adjust-stock-form .form-error { margin: 10px 0 0; }
+.modal-close:disabled { opacity: .5; cursor: not-allowed; }

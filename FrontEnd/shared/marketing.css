@@ -23,3 +23,13 @@ img { max-width: 100%; }
 .text-btn { border: 0; background: none; color: var(--navy); display: inline-flex; align-items: center; gap: 8px; padding: 8px 0; text-decoration: none; }
 .section-kicker, .eyebrow { display: flex; align-items: center; gap: 9px; }
 @media (max-width: 760px) { .lm-wrap { width: calc(100% - 32px); } }
+
+/* ---- Dark theme buttons & shared marketing surfaces ---- */
+html[data-theme="dark"] body :is(.btn-white, .btn-ghost) { background: #16262e; color: #dbe8ec; border-color: #2a3f48; }
+html[data-theme="dark"] body :is(.btn-white, .btn-ghost):hover { background: #1a2c34; color: #9ad9e6; border-color: #3d5a66; }
+html[data-theme="dark"] body .btn-outline { background: #16262e; color: #dbe8ec; border-color: #2a3f48; }
+html[data-theme="dark"] body .btn-outline:hover { background: #1a2c34; color: #9ad9e6; border-color: #3d5a66; }
+html[data-theme="dark"] body .btn-primary { background: #1d6e85; border-color: #1d6e85; color: #fff; }
+html[data-theme="dark"] body .btn-primary:hover { background: #247d95; border-color: #247d95; color: #fff; }
+html[data-theme="dark"] body .mobile-menu { color: #dbe8ec; }
+html[data-theme="dark"] body .blog-page .main-nav.open { background: #12222a; border-color: #2a3f48; }

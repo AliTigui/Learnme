@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import Modal from './components/Modal'
 import { useI18n } from './lib/i18n'
 import { SiteHeader, SiteFooter } from '../../shared/SiteChrome'
+import { useAnchoredPopup } from '../../shared/useAnchoredPopup'
+import { exportTableToExcel } from '../../shared/exportExcel'
 import { getAccount, signOut } from '../../shared/account'
 import { PasswordChangeForm } from '../../shared/PasswordChange'
 import { currentLanguage, localized, translate, type Lang } from '../../shared/localizer'
@@ -99,10 +102,34 @@ function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase() || 'LM'
 }
 
-function StatusPill({ value }: { value: string }) {
+function StatusPill({ value, label }: { value: string; label?: string }) {
   const normalized = value === 'DELIVERED' ? 'COMPLETED' : value
   const key = normalized.toLowerCase().replaceAll('_', '-')
-  return <span className={`status-pill status-${key}`}>{normalized.replaceAll('_', ' ').toLowerCase()}</span>
+  return <span className={`status-pill status-${key}`}>{label ?? normalized.replaceAll('_', ' ').toLowerCase()}</span>
+}
+
+const DELIVERY_STATUS_OPTIONS = [
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'DELIVERED', label: 'Completed' },
+  { value: 'RETURNED', label: 'Returned' },
+] as const
+
+type DeliveryBucket = 'PENDING' | 'DELIVERED' | 'RETURNED'
+
+function deliveryBucket(status: string | undefined | null): DeliveryBucket {
+  if (status === 'DELIVERED') return 'DELIVERED'
+  if (status === 'RETURNED') return 'RETURNED'
+  return 'PENDING'
+}
+
+function deliveryStatusLabel(status: string | undefined | null): string {
+  const bucket = deliveryBucket(status)
+  return DELIVERY_STATUS_OPTIONS.find((item) => item.value === bucket)?.label ?? 'Pending'
+}
+
+function DeliveryStatusPill({ status }: { status?: string | null }) {
+  const bucket = deliveryBucket(status)
+  return <StatusPill value={bucket} label={deliveryStatusLabel(bucket)} />
 }
 
 function ProductVisual({ product }: { product: Product }) {
@@ -181,6 +208,7 @@ function App() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [proformas, setProformas] = useState<Proforma[]>([])
   const [deliveries, setDeliveries] = useState<Sale[]>([])
+  const [deliveryTracking, setDeliveryTracking] = useState<Sale[]>([])
   const [bestSellers, setBestSellers] = useState<Array<{ product_name: string; product_reference: string; units_sold: number; revenue: string | number }>>([])
   const [shopQuery, setShopQuery] = useState('')
   const [shopCategory, setShopCategory] = useState('')
@@ -243,6 +271,7 @@ function App() {
   const [proformaDatePreset, setProformaDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7' | 'LAST_30' | 'CUSTOM'>('ALL')
   const [proformaDateFrom, setProformaDateFrom] = useState('')
   const [proformaDateTo, setProformaDateTo] = useState('')
+  const [exportingKey, setExportingKey] = useState('')
   const [customerSearch, setCustomerSearch] = useState('')
   const [posLines, setPosLines] = useState<SaleLine[]>([])
   const [posSearch, setPosSearch] = useState('')
@@ -251,6 +280,7 @@ function App() {
   const [posCustomerId, setPosCustomerId] = useState('')
   const [posCustomerQuery, setPosCustomerQuery] = useState('')
   const [posCustomerOpen, setPosCustomerOpen] = useState(false)
+  const posCustomerPopup = useAnchoredPopup({ open: posCustomerOpen, onClose: () => setPosCustomerOpen(false), minWidth: 280, preferredMaxHeight: 320 })
   const [posFulfillment, setPosFulfillment] = useState<'IN_STORE' | 'DELIVERY'>('IN_STORE')
   const [checkoutFulfillment, setCheckoutFulfillment] = useState<'IN_STORE' | 'DELIVERY'>('IN_STORE')
   const [posCash, setPosCash] = useState('')
@@ -322,6 +352,7 @@ function App() {
       apiList<Sale>(paths.store('/sales/awaiting-delivery/')),
       apiList<{ product_name: string; product_reference: string; units_sold: number; revenue: string | number }>(paths.store('/sales/most-sold/')),
       api<{ categories: FacetCategory[] }>(paths.store('/products/facets/')),
+      apiList<Sale>(paths.store('/sales/awaiting-delivery/?include_closed=1')),
     ])
     if (results[3].status === 'fulfilled') setProformas(results[3].value)
     if (results[4].status === 'fulfilled') setDeliveries(results[4].value)
@@ -329,6 +360,7 @@ function App() {
     if (results[6].status === 'fulfilled') {
       setFacetCategories(results[6].value.categories ?? [])
     }
+    if (results[7].status === 'fulfilled') setDeliveryTracking(results[7].value)
     const failures = results.filter((result) => result.status === 'rejected')
     if (failures.length) setError('Some dashboard data could not be loaded. Check your access and API availability.')
     setRefreshing(false)
@@ -1008,7 +1040,7 @@ function App() {
       address_line: String(form.get('address_line') || ''),
       city: String(form.get('city') || ''),
       wilaya: String(form.get('wilaya') || ''),
-      provider: String(form.get('provider') || 'IN_HOUSE'),
+      provider: String(form.get('provider') || 'YALIDINE'),
     }
     checkoutPending.current = true
     setCheckingOut(true)
@@ -1058,7 +1090,11 @@ function App() {
       const name = String(sale.customer_name || '').toLowerCase()
       if (name !== saleCustomer.toLowerCase()) return false
     }
-    if (saleStatus && sale.status !== saleStatus) return false
+    if (saleStatus) {
+      if (saleStatus === 'PARTIALLY_PAID') { if (!(Number(sale.amount_paid) > 0 && Number(sale.balance_due) > 0)) return false }
+      else if (saleStatus === 'PENDING_PAYMENT') { if (!(Number(sale.balance_due) > 0)) return false }
+      else if (sale.status !== saleStatus) return false
+    }
     if (saleFulfillment && sale.fulfillment_method !== saleFulfillment) return false
     if (salePayment === 'PAID' && Number(sale.balance_due) > 0) return false
     if (salePayment === 'UNPAID' && Number(sale.balance_due) <= 0) return false
@@ -1294,7 +1330,7 @@ function App() {
         <div className="dashboard-shortcuts"><a href="/stock/"><span>▦</span><div><strong>Stock workspace</strong><small>Quantities, blocks & locations</small></div><b>↗</b></a><a href="/courses/"><span>⌁</span><div><strong>Courses</strong><small>Seasons, students & enrolments</small></div><b>↗</b></a><a href="/management/"><span>✓</span><div><strong>Management</strong><small>Team tasks & reminders</small></div><b>↗</b></a></div>
         <div className="dashboard-grid"><section className="panel-card dashboard-sales"><div className="panel-title-row"><div><span className="panel-kicker">RECENT ACTIVITY</span><h2>Latest sales</h2></div><button className="text-button" type="button" onClick={() => goToStaffView('sales')}>View journal ↗</button></div>{sales.slice(0, 5).length ? <div className="compact-table-wrap"><table className="data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th></tr></thead><tbody>{sales.slice(0, 5).map((sale) => <tr key={sale.id} onClick={() => setSaleFocus(sale)}><td className="reference-cell">{sale.reference}</td><td>{sale.customer_name || 'Walk-in customer'}</td><td>{dateLabel(sale.created_at)}</td><td className="amount-cell">{money(sale.total)}</td><td><StatusPill value={sale.payment_status} /></td></tr>)}</tbody></table></div> : <EmptyState title="No sales yet" detail="Once you create your first sale, it will appear here." action={<button className="text-button" type="button" onClick={() => goToStaffView('pos')}>Create your first sale →</button>} />}</section>
           <section className="panel-card dashboard-best"><div className="panel-title-row"><div><span className="panel-kicker">WHAT CUSTOMERS LOVE</span><h2>Best sellers</h2></div><span className="mini-pill">TOP PRODUCTS</span></div>{bestSellers.length ? <div className="best-list">{bestSellers.slice(0, 5).map((item, index) => <div className="best-row" key={item.product_reference}><b className="best-rank">0{index + 1}</b><div><strong>{localized(item, 'product_name', lang)}</strong><small>{item.product_reference}</small></div><span>{item.units_sold} sold</span></div>)}</div> : <EmptyState title="No sales ranking yet" detail="Best sellers will be calculated after products are sold." />}</section>
-          <section className="panel-card dashboard-delivery"><div className="panel-title-row"><div><span className="panel-kicker">FULFILMENT</span><h2>Delivery follow-up</h2></div><button className="text-button" type="button" onClick={() => goToStaffView('deliveries')}>Open deliveries ↗</button></div>{deliveries.slice(0, 3).length ? deliveries.slice(0, 3).map((sale) => <div className="delivery-preview-row" key={sale.id}><div><strong>{sale.reference}</strong><small>{sale.delivery?.recipient_name} · {sale.delivery?.wilaya}</small></div><StatusPill value={sale.delivery?.status || 'PENDING'} /></div>) : <div className="soft-empty">All caught up. There are no pending deliveries.</div>}</section>
+          <section className="panel-card dashboard-delivery"><div className="panel-title-row"><div><span className="panel-kicker">FULFILMENT</span><h2>Delivery follow-up</h2></div><button className="text-button" type="button" onClick={() => goToStaffView('deliveries')}>Open deliveries ↗</button></div>{deliveries.slice(0, 3).length ? deliveries.slice(0, 3).map((sale) => <div className="delivery-preview-row" key={sale.id}><div><strong>{sale.reference}</strong><small>{sale.delivery?.recipient_name} · {sale.delivery?.wilaya}</small></div><DeliveryStatusPill status={sale.delivery?.status} /></div>) : <div className="soft-empty">All caught up. There are no pending deliveries.</div>}</section>
           <section className="quick-action-card"><div><span className="panel-kicker">QUICK ACTION</span><h2>Keep work moving.</h2><p>Start a sale, create a customer account, or prepare a quotation from one place.</p></div><div className="quick-actions"><button type="button" onClick={() => goToStaffView('pos')}>＋ New sale</button><button type="button" onClick={() => setCustomerCreateOpen(true)}>＋ Add customer</button><button type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>＋ New proforma</button></div></section>
         </div>
       </>
@@ -1351,7 +1387,23 @@ function App() {
       return <>
         <div className="page-heading-row">
           <div><span className="page-kicker">PRODUCT HISTORY</span><h1>{localized(p, 'name', lang)}</h1><p>{p.reference} · Review stock movements, sales, and price changes.</p></div>
-          <div className="page-heading-actions"><button className="button button-secondary" type="button" onClick={() => openRestock(p)}>+ Stock in</button><button className="button button-secondary" type="button" onClick={() => setProductHistory(null)}>← Back to products</button></div>
+          <div className="page-heading-actions"><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => void runExport('product-history', () => exportTableToExcel(`learnme-product-${p.reference}-history.xlsx`, [
+            {
+              name: 'Stock movements',
+              headers: ['Date', 'Action', 'Quantity', 'User', 'Note'],
+              rows: movements.map((m) => [dateTimeLabel(m.update_date), m.action_type, m.quantity, m.user || '', m.note || '']),
+            },
+            {
+              name: 'Sales',
+              headers: ['Date', 'Reference', 'Customer', 'Status', 'Quantity', 'Unit price (DZD)', 'Line total (DZD)'],
+              rows: sales.map((s) => [dateTimeLabel(s.created_at), s.reference, s.customer_name || 'Walk-in', s.status, s.quantity, Number(s.final_unit_price || 0), Number(s.line_total || 0)]),
+            },
+            {
+              name: 'Price changes',
+              headers: ['Date', 'Old price (DZD)', 'New price (DZD)', 'Reason', 'Changed by'],
+              rows: prices.map((h) => [dateTimeLabel(h.changed_at), Number(h.old_selling_price || 0), Number(h.new_selling_price || 0), h.reason || '', h.changed_by_name || '']),
+            },
+          ]))}>{exportLabel('product-history')}</button><button className="button button-secondary" type="button" onClick={() => openRestock(p)}>+ Stock in</button><button className="button button-secondary" type="button" onClick={() => setProductHistory(null)}>← Back to products</button></div>
         </div>
 
         <section className="journal-summary-grid" aria-label="Product summary">
@@ -1387,7 +1439,9 @@ function App() {
     }
 
     return <>
-      <div className="page-heading-row"><div><span className="page-kicker">CATALOGUE & PRICE CONTROL</span><h1>Product catalogue</h1><p>Search products, review availability, update prices, restock purchases, and inspect product history.</p></div><a className="button button-secondary" href="/stock/">Manage stock & add products <span>↗</span></a></div>
+      <div className="page-heading-row"><div><span className="page-kicker">CATALOGUE & PRICE CONTROL</span><h1>Product catalogue</h1><p>Search products, review availability, update prices, restock purchases, and inspect product history.</p></div><div className="page-heading-actions"><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => void runExport('store-products', () => exportTableToExcel('learnme-store-products.xlsx',
+        ['Reference', 'Product', 'Block', 'Sub-block', 'On hand', 'Cost price (DZD)', 'Selling price (DZD)', 'Stock retail value (DZD)'],
+        products.map((product) => [product.reference, localized(product, 'name', lang), localized(product, 'block_name', lang) || '', localized(product, 'subblock_name', lang) || '', product.quantity, Number(product.purchase_price || 0), Number(product.price || 0), Number(product.price || 0) * product.quantity])))}>{exportLabel('store-products')}</button><a className="button button-secondary" href="/stock/">Manage stock & add products <span>↗</span></a></div></div>
       <label className="search-box wide-search"><span>⌕</span><input value={shopQuery} onChange={(event) => setShopQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void refreshProducts() }} placeholder="Find a product by name or reference..." /><button type="button" onClick={() => void refreshProducts()}>Search</button></label>
       <section className="panel-card table-panel"><div className="panel-title-row"><div><span className="panel-kicker">LIVE INVENTORY</span><h2>{products.length} products in this view</h2></div><span className="mini-pill">PRICE & HISTORY</span></div>{products.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Product</th><th>Reference</th><th>Location</th><th>On hand</th><th>Cost price</th><th>Selling price</th><th>Actions</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><div className="product-table-name"><ProductVisual product={product} /><strong>{localized(product, 'name', lang)}</strong></div></td><td>{product.reference}</td><td>{localized(product, 'block_name', lang) || '—'}{localized(product, 'subblock_name', lang) ? ` / ${localized(product, 'subblock_name', lang)}` : ''}</td><td><span className={product.quantity <= 5 ? 'quantity-low' : ''}>{product.quantity}</span></td><td>{money(product.purchase_price)}</td><td className="amount-cell">{money(product.price)}</td><td><div className="table-actions"><button type="button" className="primary" onClick={() => openRestock(product)}>+ Stock in</button><button type="button" onClick={() => setProductEditor(product)}>Edit price</button><button type="button" onClick={() => void openProductHistory(product)}>History</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No products match" detail="Try another search or add products from the Stock workspace." action={<a className="text-link" href="/stock/">Open stock management ↗</a>} />}</section>
       <div className="info-callout"><span>i</span><p>Use <strong>+ Stock in</strong> when you buy/receive products to increase quantity and record it in product history. Product creation and storage locations remain in the Stock app.</p></div>
@@ -1447,22 +1501,22 @@ function App() {
             <div className="panel-title-row"><div><span className="panel-kicker">SALE DETAILS</span><h2>Order summary</h2></div><span className="cart-count">{basketQty} item{basketQty === 1 ? '' : 's'}</span></div>
             <div className="field-label pos-customer-picker">
               <span>Customer account</span>
-              <div className="pos-customer-select" onKeyDown={(e)=>{ if(e.key==='Escape') setPosCustomerOpen(false) }}>
-                <button type="button" className="pos-customer-trigger" onClick={() => setPosCustomerOpen((v) => !v)}>
+              <div className="pos-customer-select">
+                <button ref={posCustomerPopup.triggerRef} type="button" className="pos-customer-trigger" aria-expanded={posCustomerOpen} aria-haspopup="listbox" onClick={() => setPosCustomerOpen((v) => !v)}>
                   <span>{selectedPosCustomer ? `${normalName(selectedPosCustomer)} · ${selectedPosCustomer.phone || selectedPosCustomer.email || selectedPosCustomer.username}` : 'Walk-in customer'}</span>
                   <small>{posCustomerOpen ? '▲' : '▼'}</small>
                 </button>
-                {posCustomerOpen && <><div className="pos-customer-backdrop" onClick={() => setPosCustomerOpen(false)} /><div className="pos-customer-menu">
-                  <input autoFocus className="pos-customer-search" value={posCustomerQuery} onChange={(event) => setPosCustomerQuery(event.target.value)} placeholder="Search customer name, phone, email..." />
-                  <button type="button" className={`pos-customer-option${!posCustomerId ? ' selected' : ''}`} onClick={() => { setPosCustomerId(''); setPosCustomerQuery(''); setPosCustomerOpen(false) }}>Walk-in customer</button>
-                  <div className="pos-customer-options">
+                {posCustomerOpen && createPortal(<div ref={posCustomerPopup.panelRef} className="pos-customer-menu" role="listbox" aria-label="Customer account" style={posCustomerPopup.panelStyle}>
+                  <input autoFocus className="pos-customer-search" style={{ flexShrink: 0 }} value={posCustomerQuery} onChange={(event) => setPosCustomerQuery(event.target.value)} placeholder="Search customer name, phone, email..." />
+                  <div className="pos-customer-options" style={posCustomerPopup.listStyle}>
+                    <button type="button" className={`pos-customer-option${!posCustomerId ? ' selected' : ''}`} onClick={() => { setPosCustomerId(''); setPosCustomerQuery(''); setPosCustomerOpen(false) }}>Walk-in customer</button>
                     {filteredPosCustomers.map((customer) => <button type="button" key={customer.id} className={`pos-customer-option${String(posCustomerId) === String(customer.user) ? ' selected' : ''}`} onClick={() => { setPosCustomerId(String(customer.user)); setPosCustomerQuery(''); setPosCustomerOpen(false) }}>
                       <strong>{normalName(customer)}</strong>
                       <small>{customer.phone || customer.email || `@${customer.username}`}</small>
                     </button>)}
                     {!filteredPosCustomers.length && <div className="pos-customer-empty">No customers match “{posCustomerQuery}”.</div>}
                   </div>
-                </div></>}
+                </div>, document.body)}
               </div>
               {posCustomerId && <button type="button" className="text-button pos-customer-clear" onClick={() => { setPosCustomerId(''); setPosCustomerQuery('') }}>Clear customer</button>}
             </div>
@@ -1508,6 +1562,21 @@ function App() {
     )
   }
 
+  async function runExport(key: string, action: () => Promise<unknown>) {
+    if (exportingKey) return
+    setExportingKey(key)
+    setError('')
+    try {
+      await action()
+      setNotice('Excel file downloaded.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not export Excel file.')
+    } finally {
+      setExportingKey('')
+    }
+  }
+  const exportLabel = (key: string, label = 'Export Excel') => exportingKey === key ? 'Exporting…' : label
+
   function StaffSales() {
     const customerOptions = Array.from(new Set(sales.map((s) => (s.customer_name || 'Walk-in').trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b))
     const hasFilters = !!(saleSearch || saleProductRef || saleCustomer || saleStatus || saleFulfillment || salePayment || saleDatePreset !== 'ALL' || saleDateFrom || saleDateTo)
@@ -1520,7 +1589,23 @@ function App() {
     }, { count: 0, total: 0, paid: 0, due: 0 })
     const resetFilters = () => { setSaleSearch(''); setSaleProductRef(''); setSaleCustomer(''); setSaleStatus(''); setSaleFulfillment(''); setSalePayment(''); setSaleDatePreset('ALL'); setSaleDateFrom(''); setSaleDateTo('') }
     return <>
-      <div className="page-heading-row"><div><span className="page-kicker">SALES & CASH JOURNAL</span><h1>Sales journal</h1><p>Review every sale, download invoices, collect remaining balances, and register returns.</p></div><button className="button button-secondary" type="button" onClick={() => void refreshSales()}>Refresh</button></div>
+      <div className="page-heading-row"><div><span className="page-kicker">SALES & CASH JOURNAL</span><h1>Sales journal</h1><p>Review every sale, download invoices, collect remaining balances, and register returns.</p></div><div className="page-heading-actions"><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => void runExport('sales-journal', () => exportTableToExcel('learnme-sales-journal.xlsx', [
+        {
+          name: 'Sales journal',
+          headers: ['ID', 'Sale reference', 'Date', 'Customer', 'Phone', 'Fulfilment', 'Status', 'Payment status', 'Subtotal (DZD)', 'Discount (DZD)', 'Shipping (DZD)', 'Total (DZD)', 'Amount paid (DZD)', 'Balance due (DZD)'],
+          rows: filteredSales.map((sale) => [sale.id, sale.reference, dateTimeLabel(sale.created_at), sale.customer_name || 'Walk-in', sale.customer_phone || '', sale.fulfillment_method === 'DELIVERY' ? 'Delivery' : 'In store', sale.status_display || sale.status, sale.payment_status_display || sale.payment_status, Number(sale.subtotal || 0), Number(sale.discount_total || 0), Number(sale.shipping_fee || 0), Number(sale.total || 0), Number(sale.amount_paid || 0), Number(sale.balance_due || 0)]),
+        },
+        {
+          name: 'Sale items',
+          headers: ['Sale reference', 'Date', 'Customer', 'Product reference', 'Product', 'Quantity', 'Unit price (DZD)', 'Final unit price (DZD)', 'Line total (DZD)', 'Discount reason'],
+          rows: filteredSales.flatMap((sale) => sale.items.map((item) => [sale.reference, dateTimeLabel(sale.created_at), sale.customer_name || 'Walk-in', item.product_reference || '', item.product_name || '', item.quantity, Number(item.selling_price || 0), Number(item.final_unit_price || 0), Number(item.line_total || 0), item.discount_reason || ''])),
+        },
+        {
+          name: 'Payments',
+          headers: ['Sale reference', 'Customer', 'Received at', 'Amount (DZD)', 'Received by', 'Note'],
+          rows: filteredSales.flatMap((sale) => (sale.payments || []).map((pm) => [sale.reference, sale.customer_name || 'Walk-in', dateTimeLabel(pm.received_at), Number(pm.amount || 0), pm.received_by_name || '', pm.note || ''])),
+        },
+      ]))}>{exportLabel('sales-journal')}</button><button className="button button-secondary" type="button" onClick={() => void refreshSales()}>Refresh</button></div></div>
 
       <section className="panel-card journal-filters">
         <div className="panel-title-row"><div><span className="panel-kicker">FILTERS</span><h2>Filter journal</h2></div>{hasFilters && <button className="text-button" type="button" onClick={resetFilters}>Reset filters</button>}</div>
@@ -1537,7 +1622,7 @@ function App() {
           </select></label>
           {saleDatePreset === 'CUSTOM' && <label className="field-label">From<input type="date" value={saleDateFrom} onChange={(event) => setSaleDateFrom(event.target.value)} /></label>}
           {saleDatePreset === 'CUSTOM' && <label className="field-label">To<input type="date" value={saleDateTo} onChange={(event) => setSaleDateTo(event.target.value)} /></label>}
-          <label className="field-label">Status<select value={saleStatus} onChange={(event) => setSaleStatus(event.target.value)}><option value="">All statuses</option><option value="COMPLETED">Completed</option><option value="PARTIALLY_PAID">Partially paid</option><option value="PENDING_PAYMENT">Pending payment</option><option value="CANCELLED">Cancelled</option><option value="RETURNED">Returned</option></select></label>
+          <label className="field-label">Status<select value={saleStatus} onChange={(event) => setSaleStatus(event.target.value)}><option value="">All statuses</option><option value="CONFIRMED">Confirmed</option><option value="COMPLETED">Completed</option><option value="PARTIALLY_PAID">Partially paid</option><option value="PENDING_PAYMENT">Pending payment</option><option value="CANCELLED">Cancelled</option><option value="RETURNED">Returned</option></select></label>
           <label className="field-label">Fulfilment<select value={saleFulfillment} onChange={(event) => setSaleFulfillment(event.target.value)}><option value="">All</option><option value="IN_STORE">In store</option><option value="DELIVERY">Delivery</option></select></label>
           <label className="field-label">Payment<select value={salePayment} onChange={(event) => setSalePayment(event.target.value)}><option value="">All</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid / balance due</option></select></label>
         </div>
@@ -1555,18 +1640,16 @@ function App() {
   }
 
   function StaffDeliveries() {
-    const deliveryStatuses = [
-      { value: 'PENDING', label: 'Pending' },
-      { value: 'DELIVERED', label: 'Completed' },
-      { value: 'RETURNED', label: 'Returned' },
-    ]
-    const statusLabel = (value: string) => deliveryStatuses.find((s) => s.value === value)?.label || value.replaceAll('_', ' ')
-    const focused = deliveryFocus ? (deliveries.find((d) => d.id === deliveryFocus.id) ?? deliveryFocus) : null
+    const deliveryStatuses = DELIVERY_STATUS_OPTIONS
+    const statusLabel = (value: string | undefined | null) => deliveryStatusLabel(value)
+    const focused = deliveryFocus
+      ? (deliveryTracking.find((d) => d.id === deliveryFocus.id) ?? deliveries.find((d) => d.id === deliveryFocus.id) ?? deliveryFocus)
+      : null
     const q = deliveryQuery.trim().toLowerCase()
-    const filtered = deliveries.filter((sale) => {
+    const filtered = deliveryTracking.filter((sale) => {
       const d = sale.delivery
-      if (deliveryStatusFilter && (d?.status || '') !== deliveryStatusFilter) return false
-      if (deliveryProvider && (d?.provider || '') !== deliveryProvider) return false
+      if (deliveryStatusFilter && deliveryBucket(d?.status) !== deliveryStatusFilter) return false
+      if (deliveryProvider && (d?.provider || 'YALIDINE') !== deliveryProvider) return false
       if (q) {
         const hay = `${sale.reference} ${sale.customer_name || ''} ${d?.recipient_name || ''} ${d?.phone || ''} ${d?.address_line || ''} ${d?.city || ''} ${d?.wilaya || ''} ${d?.tracking_number || ''} ${sale.items.map((i:any)=>`${i.product_name||''} ${i.product_reference||''}`).join(' ')}`.toLowerCase()
         if (!hay.includes(q)) return false
@@ -1577,10 +1660,8 @@ function App() {
 
     if (focused) {
       const d = focused.delivery
-      const currentStatus = d?.status || 'PENDING'
-      const statusOptions = deliveryStatuses.some((s) => s.value === currentStatus)
-        ? deliveryStatuses
-        : [{ value: currentStatus, label: statusLabel(currentStatus) }, ...deliveryStatuses]
+      const currentBucket = deliveryBucket(d?.status)
+      const statusOptions = deliveryStatuses
       return <>
         <div className="page-heading-row">
           <div><span className="page-kicker">DELIVERY DETAILS</span><h1>{focused.reference}</h1><p>{d?.recipient_name || focused.customer_name || 'Customer'} · {d?.phone || 'No phone'}</p></div>
@@ -1588,28 +1669,28 @@ function App() {
         </div>
 
         <section className="journal-summary-grid" aria-label="Delivery summary">
-          <div className="journal-summary-card"><span className="journal-summary-label">Status</span><strong style={{fontSize:'18px'}}>{statusLabel(currentStatus)}</strong><small>Current delivery status</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Status</span><strong style={{fontSize:'18px'}}>{statusLabel(currentBucket)}</strong><small>Current delivery status</small></div>
           <div className="journal-summary-card"><span className="journal-summary-label">Order total</span><strong>{money(focused.total)}</strong><small>{focused.items.length} item(s)</small></div>
-          <div className="journal-summary-card"><span className="journal-summary-label">Carrier</span><strong style={{fontSize:'18px'}}>{d?.provider_display || d?.provider || 'Yalidine'}</strong><small>Delivery provider</small></div>
+          <div className="journal-summary-card"><span className="journal-summary-label">Carrier</span><strong style={{fontSize:'18px'}}>Yalidine</strong><small>Delivery provider</small></div>
           <div className="journal-summary-card"><span className="journal-summary-label">Tracking</span><strong style={{fontSize:'16px'}}>{d?.tracking_number || 'Not assigned'}</strong><small>Tracking number</small></div>
         </section>
 
         <div className="delivery-detail-layout">
           <section className="panel-card">
-            <div className="panel-title-row"><div><span className="panel-kicker">RECIPIENT & ADDRESS</span><h2>Delivery information</h2></div><StatusPill value={currentStatus === 'DELIVERED' ? 'COMPLETED' : currentStatus} /></div>
+            <div className="panel-title-row"><div><span className="panel-kicker">RECIPIENT & ADDRESS</span><h2>Delivery information</h2></div><DeliveryStatusPill status={d?.status} /></div>
             <div className="delivery-detail-grid">
               <div><small>Recipient</small><strong>{d?.recipient_name || '—'}</strong></div>
               <div><small>Phone</small><strong>{d?.phone || '—'}</strong></div>
               <div><small>Address</small><strong>{d?.address_line || '—'}</strong></div>
               <div><small>City / Wilaya</small><strong>{[d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</strong></div>
-              <div><small>Carrier</small><strong>{d?.provider_display || d?.provider || 'Yalidine'}</strong></div>
+              <div><small>Carrier</small><strong>Yalidine</strong></div>
               <div><small>Tracking number</small><strong>{d?.tracking_number || 'Not assigned'}</strong></div>
             </div>
           </section>
 
           <section className="panel-card">
             <div className="panel-title-row"><div><span className="panel-kicker">ACTIONS</span><h2>Update delivery</h2></div></div>
-            <label className="field-label">Status<select value={currentStatus} onChange={(event) => void updateDelivery(focused, event.target.value)}>{statusOptions.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label>
+            <label className="field-label">Status<select value={currentBucket} onChange={(event) => void updateDelivery(focused, event.target.value)}>{statusOptions.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label>
             <div className="delivery-detail-actions">
               <button className="button button-secondary" type="button" onClick={() => void updateDelivery(focused, 'DELIVERED')}>Mark completed</button>
               <button className="return-button" type="button" onClick={() => void updateDelivery(focused, 'RETURNED')}>Mark as returned ↶</button>
@@ -1626,7 +1707,12 @@ function App() {
     }
 
     return <>
-      <div className="page-heading-row"><div><span className="page-kicker">FULFILMENT CONTROL</span><h1>Delivery tracking</h1><p>Follow every parcel until it is delivered or returned. Returned parcels are added back to stock automatically.</p></div><span className="delivery-counter"><b>{deliveries.length}</b> awaiting closure</span></div>
+      <div className="page-heading-row"><div><span className="page-kicker">FULFILMENT CONTROL</span><h1>Delivery tracking</h1><p>Follow every parcel until it is delivered or returned. Returned parcels are added back to stock automatically.</p></div><div className="page-heading-actions"><span className="delivery-counter"><b>{deliveries.length}</b> awaiting closure</span><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => void runExport('deliveries', () => exportTableToExcel('learnme-deliveries.xlsx',
+        ['Sale reference', 'Recipient', 'Phone', 'Address', 'City', 'Wilaya', 'Carrier', 'Tracking', 'Estimated delivery', 'Order total (DZD)', 'Balance due (DZD)', 'Status'],
+        filtered.map((sale) => {
+          const d = sale.delivery
+          return [sale.reference, d?.recipient_name || sale.customer_name || '', d?.phone || '', d?.address_line || '', d?.city || '', d?.wilaya || '', 'Yalidine', d?.tracking_number || '', d?.estimated_delivery_date || '', Number(sale.total || 0), Number(sale.balance_due || 0), statusLabel(d?.status)]
+        }), 'Deliveries'))}>{exportLabel('deliveries')}</button></div></div>
 
       <section className="panel-card journal-filters">
         <div className="panel-title-row"><div><span className="panel-kicker">FILTERS</span><h2>Filter deliveries</h2></div>{hasFilters && <button className="text-button" type="button" onClick={() => { setDeliveryQuery(''); setDeliveryStatusFilter(''); setDeliveryProvider('') }}>Reset filters</button>}</div>
@@ -1638,8 +1724,8 @@ function App() {
       </section>
 
       <section className="panel-card table-panel">
-        <div className="panel-title-row"><div><span className="panel-kicker">DELIVERIES</span><h2>{filtered.length} deliver{filtered.length === 1 ? 'y' : 'ies'}</h2></div><span className="mini-pill">{hasFilters ? 'FILTERED' : 'AWAITING CLOSURE'}</span></div>
-        {filtered.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Recipient</th><th>Phone</th><th>Address</th><th>Carrier</th><th>Tracking</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map((sale) => { const d = sale.delivery; return <tr key={sale.id} className="clickable-row" onClick={() => setDeliveryFocus(sale)}><td className="reference-cell">{sale.reference}</td><td><strong>{d?.recipient_name || sale.customer_name || '—'}</strong></td><td>{d?.phone || '—'}</td><td>{[d?.address_line, d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</td><td>{d?.provider_display || d?.provider || 'Yalidine'}</td><td>{d?.tracking_number || '—'}</td><td className="amount-cell">{money(sale.total)}</td><td><StatusPill value={d?.status === 'DELIVERED' ? 'COMPLETED' : (d?.status || 'PENDING')} /></td><td><div className="table-actions"><button type="button" onClick={(e) => { e.stopPropagation(); setDeliveryFocus(sale) }}>Open</button></div></td></tr> })}</tbody></table></div> : <EmptyState title={hasFilters ? "No deliveries match" : "No deliveries awaiting closure"} detail={hasFilters ? "Try changing or resetting filters." : "New delivery sales appear here until they are delivered, returned, or cancelled."} />}
+        <div className="panel-title-row"><div><span className="panel-kicker">DELIVERIES</span><h2>{filtered.length} deliver{filtered.length === 1 ? 'y' : 'ies'}</h2></div><span className="mini-pill">{hasFilters ? 'FILTERED' : 'ALL DELIVERIES'}</span></div>
+        {filtered.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Recipient</th><th>Phone</th><th>Address</th><th>Carrier</th><th>Tracking</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map((sale) => { const d = sale.delivery; return <tr key={sale.id} className="clickable-row" onClick={() => setDeliveryFocus(sale)}><td className="reference-cell">{sale.reference}</td><td><strong>{d?.recipient_name || sale.customer_name || '—'}</strong></td><td>{d?.phone || '—'}</td><td>{[d?.address_line, d?.city, d?.wilaya].filter(Boolean).join(', ') || '—'}</td><td>Yalidine</td><td>{d?.tracking_number || '—'}</td><td className="amount-cell">{money(sale.total)}</td><td><DeliveryStatusPill status={d?.status} /></td><td><div className="table-actions"><button type="button" onClick={(e) => { e.stopPropagation(); setDeliveryFocus(sale) }}>Open</button></div></td></tr> })}</tbody></table></div> : <EmptyState title={hasFilters ? "No deliveries match" : "No deliveries to track"} detail={hasFilters ? "Try changing or resetting filters." : "Delivery sales appear here and stay visible after completion or return."} />}
       </section>
     </>
   }
@@ -1666,7 +1752,11 @@ function App() {
       }
       const q = customerHistoryQuery.trim().toLowerCase()
       const salesRows = h.sales.filter((sale) => {
-        if (customerHistoryStatus && sale.status !== customerHistoryStatus) return false
+        if (customerHistoryStatus) {
+          if (customerHistoryStatus === 'PARTIALLY_PAID') { if (!(Number(sale.amount_paid) > 0 && Number(sale.balance_due) > 0)) return false }
+          else if (customerHistoryStatus === 'PENDING_PAYMENT') { if (!(Number(sale.balance_due) > 0)) return false }
+          else if (sale.status !== customerHistoryStatus) return false
+        }
         if (!inDateRange(sale.created_at)) return false
         if (q) {
           const hay = `${sale.reference} ${sale.status} ${sale.items.map((i:any)=>`${i.product_name||''} ${i.product_reference||''}`).join(' ')}`.toLowerCase()
@@ -1679,7 +1769,28 @@ function App() {
       return <>
         <div className="page-heading-row">
           <div><span className="page-kicker">CUSTOMER HISTORY</span><h1>{normalName(c)}</h1><p>{c.email || 'No email'} · {c.phone || 'No phone'} · @{c.username}</p></div>
-          <div className="page-heading-actions"><button className="button button-secondary" type="button" onClick={() => setCustomerHistory(null)}>← Back to customers</button></div>
+          <div className="page-heading-actions"><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => {
+            const totalsByProduct = new Map<string, { name: string; reference: string; units: number; spend: number }>()
+            for (const sale of salesRows) {
+              if (sale.status === 'CANCELLED') continue
+              for (const item of sale.items) {
+                const key = item.product_reference || item.product_name
+                const entry = totalsByProduct.get(key) || { name: item.product_name, reference: item.product_reference || '', units: 0, spend: 0 }
+                entry.units += Number(item.quantity || 0)
+                entry.spend += Number(item.line_total || 0)
+                totalsByProduct.set(key, entry)
+              }
+            }
+            const topRows = [...totalsByProduct.values()].sort((a, b) => b.spend - a.spend).map((row) => [row.name, row.reference, row.units, row.spend])
+            return void runExport('customer-history', () => exportTableToExcel(`learnme-customer-${c.username}-history.xlsx`, [
+              {
+                name: 'Purchase history',
+                headers: ['Date', 'Reference', 'Status', 'Payment status', 'Total (DZD)', 'Paid (DZD)', 'Balance due (DZD)', 'Products'],
+                rows: salesRows.map((sale) => [dateTimeLabel(sale.created_at), sale.reference, sale.status_display || sale.status, sale.payment_status_display || sale.payment_status, Number(sale.total || 0), Number(sale.amount_paid || 0), Number(sale.balance_due || 0), sale.items.map((i) => `${i.quantity}× ${i.product_name}`).join(', ')]),
+              },
+              { name: 'Top products', headers: ['Product', 'Reference', 'Units bought', 'Total spend (DZD)'], rows: topRows },
+            ]))
+          }}>{exportLabel('customer-history')}</button><button className="button button-secondary" type="button" onClick={() => setCustomerHistory(null)}>← Back to customers</button></div>
         </div>
 
         <section className="journal-summary-grid" aria-label="Customer summary">
@@ -1713,7 +1824,9 @@ function App() {
     }
 
     return <>
-      <div className="page-heading-row"><div><span className="page-kicker">CUSTOMER RELATIONSHIPS</span><h1>Customers</h1><p>Create customer accounts, review their purchase history, and understand what they buy.</p></div><button className="button button-primary" type="button" onClick={() => setCustomerCreateOpen(true)}>Add customer <span>＋</span></button></div>
+      <div className="page-heading-row"><div><span className="page-kicker">CUSTOMER RELATIONSHIPS</span><h1>Customers</h1><p>Create customer accounts, review their purchase history, and understand what they buy.</p></div><div className="page-heading-actions"><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => void runExport('customers', () => exportTableToExcel('learnme-customers.xlsx',
+        ['ID', 'Name', 'Type', 'Company', 'Email', 'Phone', 'Username', 'Created'],
+        filteredCustomers.map((customer) => [customer.id, normalName(customer), customer.customer_type === 'COMPANY' ? 'Company' : 'Individual', customer.company_name || '', customer.email || '', customer.phone || '', customer.username, dateLabel(customer.created_at)])))}>{exportLabel('customers')}</button><button className="button button-primary" type="button" onClick={() => setCustomerCreateOpen(true)}>Add customer <span>＋</span></button></div></div>
       <label className="search-box wide-search"><span>⌕</span><input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void refreshCustomers() }} placeholder="Search name, email, phone, or company..." /><button type="button" onClick={() => void refreshCustomers()}>Search</button></label>
       <section className="panel-card table-panel">
         <div className="panel-title-row"><div><span className="panel-kicker">CUSTOMER LIST</span><h2>{filteredCustomers.length} customer{filteredCustomers.length === 1 ? '' : 's'}</h2></div></div>
@@ -1754,7 +1867,18 @@ function App() {
     const reset = () => { setProformaQuery(''); setProformaValidity(''); setProformaDatePreset('ALL'); setProformaDateFrom(''); setProformaDateTo('') }
 
     return <>
-      <div className="page-heading-row"><div><span className="page-kicker">QUOTATIONS & PROFORMA</span><h1>Proforma documents</h1><p>Prepare a quotation for a customer, agree the product prices, and download it as a PDF.</p></div><button className="button button-primary" type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>Create proforma <span>＋</span></button></div>
+      <div className="page-heading-row"><div><span className="page-kicker">QUOTATIONS & PROFORMA</span><h1>Proforma documents</h1><p>Prepare a quotation for a customer, agree the product prices, and download it as a PDF.</p></div><div className="page-heading-actions"><button className="button button-secondary" type="button" disabled={!!exportingKey} onClick={() => void runExport('proformas', () => exportTableToExcel('learnme-proformas.xlsx', [
+        {
+          name: 'Proformas',
+          headers: ['Reference', 'Customer', 'Created', 'Amount (DZD)', 'Validity', 'Line items'],
+          rows: rows.map((quote) => [quote.reference, quote.customer_name || '', dateTimeLabel(quote.created_at), Number(quote.total || 0), quote.status === 'VALID' ? 'Valid' : 'Invalid', quote.items.length]),
+        },
+        {
+          name: 'Proforma items',
+          headers: ['Proforma reference', 'Customer', 'Product reference', 'Product', 'Quantity', 'Quoted unit price (DZD)', 'Current unit price (DZD)', 'Line total (DZD)', 'Price changed'],
+          rows: rows.flatMap((quote) => quote.items.map((item) => [quote.reference, quote.customer_name || '', item.product_reference || '', item.product_name || '', item.quantity, Number(item.final_unit_price || 0), Number(item.current_unit_price || 0), Number(item.line_total || 0), item.price_changed ? 'Yes' : 'No'])),
+        },
+      ]))}>{exportLabel('proformas')}</button><button className="button button-primary" type="button" onClick={() => { setProformaLines([]); setProformaCreateOpen(true) }}>Create proforma <span>＋</span></button></div></div>
 
       <section className="journal-summary-grid" aria-label="Proforma summary">
         <div className="journal-summary-card"><span className="journal-summary-label">Quotations</span><strong>{rows.length}</strong><small>{hasFilters ? `Filtered from ${proformas.length}` : 'All proforma documents'}</small></div>
@@ -2189,7 +2313,7 @@ function App() {
       {role === 'staff' && workspace ? <div className="staff-layout">
         <aside className="staff-sidebar"><div className="sidebar-label">STORE WORKSPACE</div>
           {['WORKSPACE', 'SALES', 'RELATIONSHIPS', 'CATALOGUE'].map((group) => <div className="sidebar-group" key={group}><div className="sidebar-group-label">{group}</div>{staffNavigation.filter((item) => item.group === group).map((item) => <button className={activeStaffView === item.id ? 'staff-nav-active' : ''} type="button" key={item.id} onClick={() => goToStaffView(item.id)}>{item.label}{item.id === 'deliveries' && deliveries.length > 0 ? <b>{deliveries.length}</b> : null}</button>)}</div>)}
-          <div className="sidebar-footer"><a href="/admin/">All workspaces →</a></div>
+          <div className="sidebar-footer"><a href="/exports/">Export Center ↗</a><br /><a href="/admin/">All workspaces →</a></div>
         </aside>
         <main className="staff-main"><div className="staff-main-top"><div className="breadcrumbs"><a href={homeHref}>Learn Me</a><span>/</span><strong>{staffNavigation.find((item) => item.id === activeStaffView)?.label}</strong></div><div className="staff-top-actions"><button type="button" onClick={() => void refreshStaffWorkspace()} disabled={refreshing}>{refreshing ? 'Refreshing…' : '↻ Refresh'}</button></div></div>
           <Alert text={error} onClose={() => setError('')} />{notice && <Alert text={notice} onClose={() => setNotice('')} />}
@@ -2218,7 +2342,7 @@ function App() {
       </Modal>}
 
 
-      {saleFocus && <Modal title={`Sale ${saleFocus.reference}`} subtitle={`${saleFocus.customer_name || 'Walk-in customer'} · ${dateTimeLabel(saleFocus.created_at)}`} onClose={() => setSaleFocus(null)} wide><div className="sale-detail-summary"><div><small>Sale total</small><strong>{money(saleFocus.total)}</strong></div><div><small>Paid</small><strong>{money(saleFocus.amount_paid)}</strong></div><div><small>Balance due</small><strong>{money(saleFocus.balance_due)}</strong></div><div><small>Status</small><StatusPill value={saleFocus.status} /></div></div><h3 className="modal-section-title">Items</h3>{saleFocus.items.map((item) => <div className="history-row" key={item.id}><span><strong>{localized(item, 'product_name', lang)}</strong><small>{item.product_reference} · {item.quantity} × {money(item.final_unit_price)}</small></span><b>{money(item.line_total)}</b></div>)}{saleFocus.delivery && <><h3 className="modal-section-title">Delivery</h3><div className="delivery-detail-card"><span>{saleFocus.delivery.recipient_name} · {saleFocus.delivery.phone}</span><span>{saleFocus.delivery.address_line}, {saleFocus.delivery.city}, {saleFocus.delivery.wilaya}</span><StatusPill value={saleFocus.delivery.status} /></div></>}<h3 className="modal-section-title">Cash payments</h3>{saleFocus.payments.map((payment) => <div className="history-row" key={payment.id}><span><strong>{money(payment.amount)}</strong><small>{payment.note || 'Cash received'} · {dateTimeLabel(payment.received_at)}</small></span></div>)}{Number(saleFocus.balance_due) > 0 && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <form className="payment-capture-form" onSubmit={(event) => void recordPayment(event)}><h3>Record cash received</h3><label className="field-label">Amount (DA)<input name="amount" type="number" min="0.01" max={saleFocus.balance_due} step="0.01" required /></label><label className="field-label">Note<input name="note" placeholder="Cash payment / instalment..." /></label><button className="button button-primary" type="submit">Save payment <span>✓</span></button></form>}<div className="modal-action-row"><button className="button button-secondary" type="button" onClick={() => void downloadInvoice(saleFocus)}>Download invoice PDF ↓</button>{role === 'staff' && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <button className="return-button" type="button" onClick={() => void returnSale(saleFocus)}>Register return ↶</button>}</div></Modal>}
+      {saleFocus && <Modal title={`Sale ${saleFocus.reference}`} subtitle={`${saleFocus.customer_name || 'Walk-in customer'} · ${dateTimeLabel(saleFocus.created_at)}`} onClose={() => setSaleFocus(null)} wide><div className="sale-detail-summary"><div><small>Sale total</small><strong>{money(saleFocus.total)}</strong></div><div><small>Paid</small><strong>{money(saleFocus.amount_paid)}</strong></div><div><small>Balance due</small><strong>{money(saleFocus.balance_due)}</strong></div><div><small>Status</small><StatusPill value={saleFocus.status} /></div></div><h3 className="modal-section-title">Items</h3>{saleFocus.items.map((item) => <div className="history-row" key={item.id}><span><strong>{localized(item, 'product_name', lang)}</strong><small>{item.product_reference} · {item.quantity} × {money(item.final_unit_price)}</small></span><b>{money(item.line_total)}</b></div>)}{saleFocus.delivery && <><h3 className="modal-section-title">Delivery</h3><div className="delivery-detail-card"><span>{saleFocus.delivery.recipient_name} · {saleFocus.delivery.phone}</span><span>{saleFocus.delivery.address_line}, {saleFocus.delivery.city}, {saleFocus.delivery.wilaya}</span><span>Carrier: Yalidine</span><DeliveryStatusPill status={saleFocus.delivery.status} /></div></>}<h3 className="modal-section-title">Cash payments</h3>{saleFocus.payments.map((payment) => <div className="history-row" key={payment.id}><span><strong>{money(payment.amount)}</strong><small>{payment.note || 'Cash received'} · {dateTimeLabel(payment.received_at)}</small></span></div>)}{Number(saleFocus.balance_due) > 0 && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <form className="payment-capture-form" onSubmit={(event) => void recordPayment(event)}><h3>Record cash received</h3><label className="field-label">Amount (DA)<input name="amount" type="number" min="0.01" max={saleFocus.balance_due} step="0.01" required /></label><label className="field-label">Note<input name="note" placeholder="Cash payment / instalment..." /></label><button className="button button-primary" type="submit">Save payment <span>✓</span></button></form>}<div className="modal-action-row"><button className="button button-secondary" type="button" onClick={() => void downloadInvoice(saleFocus)}>Download invoice PDF ↓</button>{role === 'staff' && saleFocus.status !== 'RETURNED' && saleFocus.status !== 'CANCELLED' && <button className="return-button" type="button" onClick={() => void returnSale(saleFocus)}>Register return ↶</button>}</div></Modal>}
       {customerCreateOpen && <Modal title="Create customer account" subtitle="The customer can use these details to sign in to the store." onClose={() => setCustomerCreateOpen(false)}><form className="stack-form" onSubmit={(event) => void createCustomer(event)}><div className="form-two-col"><label className="field-label">First name<input name="first_name" required /></label><label className="field-label">Last name<input name="last_name" required /></label></div><label className="field-label">Username<input name="username" required /></label><label className="field-label">Email<input name="email" type="email" required /></label><label className="field-label">Phone number<input name="phone" required /></label><label className="field-label">Customer type<select name="customer_type"><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option></select></label><label className="field-label">Company name<input name="company_name" /></label><label className="field-label">Temporary password<input name="password" type="password" minLength={8} required /></label><button className="button button-primary full-button" type="submit">Create customer <span>✓</span></button></form></Modal>}
       {proformaCreateOpen && <Modal title="Create proforma" subtitle="Select the customer and the products to include in the quotation." onClose={() => setProformaCreateOpen(false)} wide><div className="proforma-builder"><label className="field-label">Customer<select value={proformaCustomer} onChange={(event) => setProformaCustomer(event.target.value)}><option value="">Choose customer</option>{customers.map((customer) => <option key={customer.id} value={customer.user}>{normalName(customer)}</option>)}</select></label><label className="field-label">Add products<select defaultValue="" onChange={(event) => { const product = products.find((item) => String(item.id) === event.target.value); if (product && !proformaLines.some((line) => line.product.id === product.id)) setProformaLines((current) => [...current, { product, quantity: 1, finalPrice: String(product.price), discountReason: '' }]); event.currentTarget.value = '' }}><option value="">Choose a product to add</option>{products.map((product) => <option value={product.id} key={product.id}>{localized(product, 'name', lang)} · {product.reference}</option>)}</select></label><div className="pos-line-list">{proformaLines.map((line) => <div className="pos-line" key={line.product.id}><div><strong>{localized(line.product, 'name', lang)}</strong><small>{line.product.reference}</small></div><div className="pos-line-controls"><label>Qty<input type="number" min="1" max={line.product.quantity} value={line.quantity} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, quantity: Math.max(1, Number(event.target.value)) } : item))} /></label><label>Agreed price<input type="number" min="0" step="0.01" value={line.finalPrice} onChange={(event) => setProformaLines((current) => current.map((item) => item.product.id === line.product.id ? { ...item, finalPrice: event.target.value } : item))} /></label><button type="button" onClick={() => setProformaLines((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div></div>)}</div><form className="stack-form" onSubmit={(event) => void createProforma(event)}>
         <p className="quotation-help">Valid while all product prices match the prices saved in the quotation.</p>

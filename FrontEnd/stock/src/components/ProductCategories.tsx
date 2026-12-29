@@ -30,14 +30,28 @@ export default function ProductCategories({ categories, refresh, page = false }:
     return parents.filter((c) => `${c.name} ${c.name_ar ?? ""}`.toLowerCase().includes(term));
   }, [parents, search]);
 
-  function resetForm() { setMode("idle"); setName(""); setNameAr(""); setEditingId(null); }
+  function resetForm() { setMode("idle"); setName(""); setNameAr(""); setEditingId(null); setError(""); }
   function openAddCategory() { resetForm(); setMode("add-category"); }
   function openEditCategory(cat: ProductCategory) {
-    setSelectedParentId(cat.id); setMode("edit-category"); setEditingId(cat.id); setName(cat.name); setNameAr(cat.name_ar || "");
+    setError("");
+    setSelectedParentId(cat.id);
+    setMode("edit-category");
+    setEditingId(cat.id);
+    setName(cat.name);
+    setNameAr(cat.name_ar || "");
   }
-  function openAddSubcategory(parentId: number) { setSelectedParentId(parentId); resetForm(); setMode("add-subcategory"); }
+  function openAddSubcategory(parentId?: number | null) {
+    resetForm();
+    setSelectedParentId(parentId ?? selectedParentId ?? parents[0]?.id ?? null);
+    setMode("add-subcategory");
+  }
   function openEditSubcategory(cat: ProductCategory) {
-    setSelectedParentId(cat.parent ?? null); setMode("edit-subcategory"); setEditingId(cat.id); setName(cat.name); setNameAr(cat.name_ar || "");
+    setError("");
+    setSelectedParentId(cat.parent ?? null);
+    setMode("edit-subcategory");
+    setEditingId(cat.id);
+    setName(cat.name);
+    setNameAr(cat.name_ar || "");
   }
 
   async function save(event: FormEvent) {
@@ -50,6 +64,10 @@ export default function ProductCategories({ categories, refresh, page = false }:
       await stockApi.saveCategory(payload, id);
       await refresh();
       setNotice(id ? "Category updated." : (isSub ? "Subcategory added." : "Category added."));
+      if (!isSub && !id) {
+        // Keep new category visible if search filters it out.
+        setSearch("");
+      }
       resetForm();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to save category.");
@@ -74,9 +92,61 @@ export default function ProductCategories({ categories, refresh, page = false }:
     } finally { setBusy(false); }
   }
 
+  const isSubForm = mode === "add-subcategory" || mode === "edit-subcategory";
+  const formTitle = mode === "add-category" ? "Add category"
+    : mode === "edit-category" ? "Edit category"
+    : mode === "add-subcategory" ? "Add subcategory"
+    : "Edit subcategory";
+
+  const formModal = mode !== "idle" && (
+    <Modal
+      narrow
+      title={formTitle}
+      subtitle={isSubForm ? "Subcategories belong to a parent category. Choose or change it below." : "Top-level categories group products in the catalogue and POS."}
+      onClose={resetForm}
+    >
+      <form onSubmit={save}>
+        {error && <p role="alert" className="modal-form-error">{error}</p>}
+        <div className="modal-form-fields">
+          {isSubForm && (
+            <label className="field">
+              <span>Parent category <b>*</b></span>
+              <select
+                required
+                value={selectedParentId ?? ""}
+                onChange={(e) => setSelectedParentId(e.target.value ? Number(e.target.value) : null)}
+                disabled={busy || !parents.length}
+              >
+                <option value="" disabled>Choose a category…</option>
+                {parents.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{localized(cat, "name")}{cat.name_ar ? ` · ${cat.name_ar}` : ""}</option>
+                ))}
+              </select>
+              {!parents.length && <small>Add a category first before creating subcategories.</small>}
+            </label>
+          )}
+          <label className="field">
+            <span>Name <b>*</b></span>
+            <input autoFocus required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder={isSubForm ? "e.g. Notebooks" : "e.g. Stationery"} />
+          </label>
+          <label className="field">
+            <span>Arabic name (optional)</span>
+            <input dir="rtl" maxLength={100} value={nameAr} onChange={(e) => setNameAr(e.target.value)} placeholder="الاسم بالعربية" />
+          </label>
+        </div>
+        <div className="modal-actions">
+          <button className="button button-secondary" type="button" onClick={resetForm} disabled={busy}>Cancel</button>
+          <button className="button button-primary" type="submit" disabled={busy || (isSubForm && !selectedParentId) || !name.trim()}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+
   const content = (
     <>
-      {error && <p role="alert" className="error-banner">{error}</p>}
+      {mode === "idle" && error && <p role="alert" className="error-banner">{error}</p>}
       {notice && <p role="status" className="notice-banner"><span>✓</span>{notice}</p>}
 
       <label className="field" style={{ maxWidth: 320, marginBottom: 12 }}>
@@ -93,7 +163,7 @@ export default function ProductCategories({ categories, refresh, page = false }:
           <div className="manager-list">
             {visibleParents.map((cat) => (
               <div key={cat.id} className={`manager-row ${selectedParentId === cat.id ? "active" : ""}`}>
-                <button type="button" className="manager-select" onClick={() => { setSelectedParentId(cat.id === selectedParentId ? null : cat.id); resetForm(); }}>
+                <button type="button" className="manager-select" onClick={() => { setSelectedParentId(cat.id === selectedParentId ? null : cat.id); setError(""); }}>
                   <strong>{localized(cat, "name")}</strong>
                   <small>{cat.subcategory_count ?? 0} sub · {cat.product_count} product{cat.product_count === 1 ? "" : "s"}</small>
                 </button>
@@ -109,9 +179,9 @@ export default function ProductCategories({ categories, refresh, page = false }:
         <div className="manager-pane">
           <div className="manager-pane-head">
             <h3>{selectedParent ? `Subcategories · ${localized(selectedParent, "name")}` : "Subcategories"}</h3>
-            <button type="button" className="button button-primary button-small" disabled={!selectedParent} onClick={() => selectedParent && openAddSubcategory(selectedParent.id)}>+ Add subcategory</button>
+            <button type="button" className="button button-primary button-small" disabled={!parents.length} onClick={() => openAddSubcategory(selectedParent?.id)}>+ Add subcategory</button>
           </div>
-          {!selectedParent ? <p className="muted">Select a category to view its subcategories.</p> : (
+          {!selectedParent ? <p className="muted">Select a category on the left to see its subcategories, or click + Add subcategory to pick one.</p> : (
             <div className="manager-list">
               {children.map((sub) => (
                 <div key={sub.id} className="manager-row">
@@ -130,35 +200,12 @@ export default function ProductCategories({ categories, refresh, page = false }:
           )}
         </div>
       </div>
-
-      {mode !== "idle" && (
-        <form className="lm-record-form manager-form" onSubmit={save}>
-          <h3>
-            {mode === "add-category" && "Add category"}
-            {mode === "edit-category" && "Edit category"}
-            {mode === "add-subcategory" && `Add subcategory${selectedParent ? ` in ${localized(selectedParent, "name")}` : ""}`}
-            {mode === "edit-subcategory" && "Edit subcategory"}
-          </h3>
-          <div className="lm-form-grid">
-            <label>Name<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
-            <label>Arabic name (optional)<input dir="rtl" maxLength={100} value={nameAr} onChange={(e) => setNameAr(e.target.value)} /></label>
-          </div>
-          <div className="lm-inline-actions">
-            <button className="button button-primary" disabled={busy || ((mode === "add-subcategory" || mode === "edit-subcategory") && !selectedParentId)}>
-              {busy ? "Saving…" : "Save"}
-            </button>
-            <button className="button button-secondary" type="button" onClick={resetForm}>Cancel</button>
-          </div>
-        </form>
-      )}
     </>
   );
 
-  if (page) {
-    return <section className="panel manager-page-panel"><div className="panel-head"><div><span className="eyebrow">CATALOGUE</span><h2>Product categories</h2><p>Categories describe what a product is. Click a category to manage its subcategories.</p></div></div><div className="panel-body">{content}</div></section>;
-  }
-
-  return (
+  const wrapper = page ? (
+    <section className="panel manager-page-panel"><div className="panel-head"><div><span className="eyebrow">CATALOGUE</span><h2>Product categories</h2><p>Categories describe what a product is. Click a category to manage its subcategories.</p></div></div><div className="panel-body">{content}</div></section>
+  ) : (
     <>
       <button className="button button-secondary" type="button" onClick={() => { setOpen(true); setError(""); setNotice(""); }}>
         Manage categories & subcategories
@@ -175,4 +222,6 @@ export default function ProductCategories({ categories, refresh, page = false }:
       )}
     </>
   );
+
+  return <>{wrapper}{formModal}</>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import Modal from "./Modal";
 import type { Group, Task, TaskPayload, Worker } from "../types/management";
 
 type Props = {
@@ -78,18 +79,14 @@ export default function TaskModal({ task, groups, workers, busy, onClose, onSave
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
-        <div className="modal-heading">
-          <div>
-            <span className="eyebrow">TASK MANAGEMENT</span>
-            <h2 id="task-modal-title">{task ? "Edit task" : "Create a task"}</h2>
-            <p>Assign this task to one employee or one team.</p>
-          </div>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button>
-        </div>
-
-        <form onSubmit={submit} className="modal-form">
+    <Modal
+      title={task ? "Edit task" : "Create a task"}
+      eyebrow="TASK MANAGEMENT"
+      subtitle="Assign this task to one employee or one team."
+      closeDisabled={busy}
+      onClose={() => { if (!busy) onClose(); }}
+    >
+<form onSubmit={submit} className="modal-form">
           <label className="form-field full-field">
             <span>Task name</span>
             <input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Prepare customer order" maxLength={200} />
@@ -148,7 +145,6 @@ export default function TaskModal({ task, groups, workers, busy, onClose, onSave
             </button>
           </div>
         </form>
-      </section>
-    </div>
+    </Modal>
   );
 }

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useAnchoredPopup } from "../../../shared/useAnchoredPopup";
 
 export interface SearchOption {
   value: string;
@@ -39,9 +40,12 @@ export default function SearchSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const { triggerRef, panelRef, panelStyle, listStyle } = useAnchoredPopup({
+    open,
+    onClose: () => setOpen(false),
+    minWidth: 240,
+    preferredMaxHeight: 300,
+  });
 
   const current = options.find((option) => option.value === value);
   const visible = useMemo(() => {
@@ -57,40 +61,6 @@ export default function SearchSelect({
       query.trim() &&
       !options.some((option) => option.label.trim().toLowerCase() === query.trim().toLowerCase())
   );
-
-  const place = () => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const width = Math.max(rect.width, 240);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const top = spaceBelow < 280 && rect.top > 280
-      ? Math.max(8, rect.top - 300)
-      : rect.bottom + 6;
-    setBox({ top, left, width });
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open]);
 
   return (
     <div className={`search-select ${className}`.trim()}>
@@ -108,7 +78,6 @@ export default function SearchSelect({
             setOpen(false);
           } else {
             setQuery("");
-            place();
             setOpen(true);
           }
         }}
@@ -118,22 +87,23 @@ export default function SearchSelect({
         </span>
         <span className="search-select-chevron" aria-hidden="true">⌄</span>
       </button>
-      {open && box && createPortal(
+      {open && createPortal(
         <div
           ref={panelRef}
           className="search-select-panel"
           role="listbox"
           aria-label={label}
-          style={{ top: box.top, left: box.left, width: box.width }}
+          style={panelStyle}
         >
           <input
             autoFocus
+            style={{ flexShrink: 0 }}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search this list..."
             aria-label={`Search ${label}`}
           />
-          <div className="search-select-options">
+          <div className="search-select-options" style={listStyle}>
             {visible.map((option) => (
               <button
                 type="button"

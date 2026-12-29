@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import type { FormEvent } from "react";
 import { api, errorMessage } from "../lib/api";
 import { localized, currentLanguage } from "../../../shared/localizer";
+import { useAnchoredPopup } from "../../../shared/useAnchoredPopup";
 import type { ClassSession, Formation } from "../types/formations";
 
 import { useTeachers } from "../lib/useTeachers";
+import { ModalFrame } from "./ModalFrame";
 import type { Teacher } from "../lib/useTeachers";
 type Report = {
   results: ClassSession[]; count: number; next: string | null; previous: string | null;
@@ -19,27 +22,26 @@ function SearchSelect({ label, value, onChange, options, placeholder = "All" }: 
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const ref = useRef<HTMLDivElement | null>(null);
+  const { triggerRef, panelRef, panelStyle, listStyle } = useAnchoredPopup({
+    open,
+    onClose: () => setOpen(false),
+    minWidth: 200,
+    preferredMaxHeight: 280,
+  });
   const selected = options.find((o) => o.value === value);
   const filtered = options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()));
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-  return <div className="search-select" ref={ref}>
-    <button type="button" className="search-select-trigger" aria-label={label} aria-expanded={open} onClick={() => { setOpen((v) => !v); setQuery(""); }}>
+  return <div className="search-select">
+    <button ref={triggerRef} type="button" className="search-select-trigger" aria-label={label} aria-expanded={open} aria-haspopup="listbox" onClick={() => { setOpen((v) => !v); setQuery(""); }}>
       <span>{selected?.label || placeholder}</span>
       <span className="search-select-caret">▾</span>
     </button>
-    {open && <div className="search-select-menu">
-      <div className="search-select-search"><input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search..." /></div>
-      <div className="search-select-options">
+    {open && createPortal(<div ref={panelRef} className="search-select-menu" style={panelStyle}>
+      <div className="search-select-search" style={{ flexShrink: 0 }}><input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search..." /></div>
+      <div className="search-select-options" style={listStyle}>
         {filtered.map((option) => <button type="button" key={option.value || "__all__"} className={option.value === value ? "active" : ""} onClick={() => { onChange(option.value); setOpen(false); setQuery(""); }}>{option.label}</button>)}
         {!filtered.length && <div className="search-select-empty">No results</div>}
       </div>
-    </div>}
+    </div>, document.body)}
   </div>;
 }
 
@@ -215,11 +217,7 @@ export default function Teachers() {
         {!filteredTeachers.length && <tr><td colSpan={6} className="muted">No teachers match these filters.</td></tr>}
       </tbody></table></div>
 
-      {showForm && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeForm(); }}>
-        <section className="modal-card" role="dialog" aria-modal="true" aria-label={editing ? "Edit teacher" : "Add teacher"}>
-          <button className="modal-close icon-btn" onClick={closeForm} aria-label="Close">×</button>
-          <div className="modal-eyebrow">LEARN ME · TEACHERS</div>
-          <h2>{editing ? "Edit teacher" : "Add new teacher"}</h2>
+      {showForm && <ModalFrame title={editing ? "Edit teacher" : "Add new teacher"} eyebrow="LEARN ME · TEACHERS" onClose={closeForm}>
           <p className="modal-intro">{editing ? "Update teacher details or archive them." : "Add a teacher so they can be assigned to groups and classes."}</p>
           <form className="modal-form" onSubmit={save}>
             <div className="form-two">
@@ -232,8 +230,7 @@ export default function Teachers() {
             </div>
             <div className="modal-actions"><button type="button" className="outline-btn" onClick={closeForm}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add teacher"}</button></div>
           </form>
-        </section>
-      </div>}
+      </ModalFrame>}
     </section>}
 
     {view === "hours" && <section className="panel lm-record-form">
@@ -252,9 +249,9 @@ export default function Teachers() {
       </>}
     </section>}
 
-    {session && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setSession(null); }}><section className="modal-card" role="dialog" aria-modal="true" aria-label="Edit teaching record"><button className="outline-btn" onClick={() => setSession(null)}>Close</button><SessionTeachingForm key={session.id} session={session} runMutation={async (work, message) => {
+    {session && <ModalFrame title="Edit teaching record" eyebrow="LEARN ME · TEACHERS" wide onClose={() => setSession(null)}><div className="lm-modal-session-form"><SessionTeachingForm key={session.id} session={session} runMutation={async (work, message) => {
       try { await work(); setNotice(message); setSession(null); setRevision(v => v + 1); return true; }
       catch (caught) { setError(errorMessage(caught)); return false; }
-    }} /></section></div>}
+    }} /></div></ModalFrame>}
   </section>;
 }

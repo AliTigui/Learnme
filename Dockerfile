@@ -24,6 +24,7 @@ COPY index ./index
 COPY management ./management
 COPY stock ./stock
 COPY store ./store
+COPY exports ./exports
 COPY templates ./templates
 
 # Copy startup script

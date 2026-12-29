@@ -9,6 +9,7 @@ type Props = { blocks: Block[]; subblocks: SubBlock[]; refresh: () => Promise<vo
 export default function Locations({ blocks, subblocks, refresh, page = false }: Props) {
   const [open, setOpen] = useState(false);
   const [selectedBlockId, setSelectedBlockId] = useState<number | null>(null);
+  const [search, setSearch] = useState("");
   const [mode, setMode] = useState<"idle" | "add-block" | "edit-block" | "add-subblock" | "edit-subblock">("idle");
   const [name, setName] = useState("");
   const [nameAr, setNameAr] = useState("");
@@ -18,6 +19,11 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
   const [notice, setNotice] = useState("");
 
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId) ?? null;
+  const visibleBlocks = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return blocks;
+    return blocks.filter((b) => `${b.name} ${b.name_ar ?? ""}`.toLowerCase().includes(term));
+  }, [blocks, search]);
   const visibleSubblocks = useMemo(
     () => subblocks.filter((s) => s.block === selectedBlockId),
     [subblocks, selectedBlockId]
@@ -28,16 +34,30 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
     setName("");
     setNameAr("");
     setEditingId(null);
+    setError("");
   }
   function openAddBlock() { resetForm(); setMode("add-block"); }
   function openEditBlock(block: Block) {
-    setSelectedBlockId(block.id); setMode("edit-block"); setEditingId(block.id); setName(block.name); setNameAr(block.name_ar || "");
+    setError("");
+    setSelectedBlockId(block.id);
+    setMode("edit-block");
+    setEditingId(block.id);
+    setName(block.name);
+    setNameAr(block.name_ar || "");
   }
-  function openAddSubblock(blockId: number) {
-    setSelectedBlockId(blockId); resetForm(); setMode("add-subblock");
+  function openAddSubblock(blockId?: number | null) {
+    resetForm();
+    const target = blockId ?? selectedBlockId ?? blocks[0]?.id ?? null;
+    setSelectedBlockId(target);
+    setMode("add-subblock");
   }
   function openEditSubblock(sub: SubBlock) {
-    setSelectedBlockId(sub.block); setMode("edit-subblock"); setEditingId(sub.id); setName(sub.name); setNameAr(sub.name_ar || "");
+    setError("");
+    setSelectedBlockId(sub.block);
+    setMode("edit-subblock");
+    setEditingId(sub.id);
+    setName(sub.name);
+    setNameAr(sub.name_ar || "");
   }
 
   async function save(event: FormEvent) {
@@ -68,17 +88,76 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
       await stockApi.deleteLocation(kind, item.id);
       if (kind === "blocks" && selectedBlockId === item.id) setSelectedBlockId(null);
       await refresh();
-      resetForm();
+      if (editingId === item.id) resetForm();
       setNotice("Location deleted.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to delete location.");
     } finally { setBusy(false); }
   }
 
+  const formTitle = mode === "add-block" ? "Add block"
+    : mode === "edit-block" ? "Edit block"
+    : mode === "add-subblock" ? "Add subblock"
+    : "Edit subblock";
+
+  const isSubForm = mode === "add-subblock" || mode === "edit-subblock";
+
+  const formModal = mode !== "idle" && (
+    <Modal
+      narrow
+      title={formTitle}
+      subtitle={isSubForm ? "Subblocks belong to a block. Choose the parent block below." : "Blocks are top-level storage locations in the warehouse."}
+      onClose={resetForm}
+    >
+      <form onSubmit={save}>
+        {error && <p role="alert" className="modal-form-error">{error}</p>}
+        <div className="modal-form-fields">
+          {isSubForm && (
+            <label className="field">
+              <span>Parent block <b>*</b></span>
+              <select
+                required
+                value={selectedBlockId ?? ""}
+                onChange={(e) => setSelectedBlockId(e.target.value ? Number(e.target.value) : null)}
+                disabled={busy || blocks.length === 0}
+              >
+                <option value="" disabled>Choose a block…</option>
+                {blocks.map((block) => (
+                  <option key={block.id} value={block.id}>{localized(block, "name")}{block.name_ar ? ` · ${block.name_ar}` : ""}</option>
+                ))}
+              </select>
+              {!blocks.length && <small>Add a block first before creating subblocks.</small>}
+            </label>
+          )}
+          <label className="field">
+            <span>Name <b>*</b></span>
+            <input autoFocus required maxLength={50} value={name} onChange={(e) => setName(e.target.value)} placeholder={isSubForm ? "e.g. Shelf A1" : "e.g. Block A"} />
+          </label>
+          <label className="field">
+            <span>Arabic name (optional)</span>
+            <input dir="rtl" maxLength={50} value={nameAr} onChange={(e) => setNameAr(e.target.value)} placeholder="الاسم بالعربية" />
+          </label>
+        </div>
+        <div className="modal-actions">
+          <button className="button button-secondary" type="button" onClick={resetForm} disabled={busy}>Cancel</button>
+          <button className="button button-primary" type="submit" disabled={busy || (isSubForm && !selectedBlockId) || !name.trim()}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+
   const content = (
     <>
-      {error && <p role="alert" className="error-banner">{error}</p>}
+      {mode === "idle" && error && <p role="alert" className="error-banner">{error}</p>}
       {notice && <p role="status" className="notice-banner"><span>✓</span>{notice}</p>}
+
+      <label className="field" style={{ maxWidth: 320, marginBottom: 12 }}>
+        <span>Search blocks</span>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter blocks by name..." />
+      </label>
+
       <div className="manager-layout">
         <div className="manager-pane">
           <div className="manager-pane-head">
@@ -86,9 +165,9 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
             <button type="button" className="button button-primary button-small" onClick={openAddBlock}>+ Add block</button>
           </div>
           <div className="manager-list">
-            {blocks.map((block) => (
+            {visibleBlocks.map((block) => (
               <div key={block.id} className={`manager-row ${selectedBlockId === block.id ? "active" : ""}`}>
-                <button type="button" className="manager-select" aria-expanded={selectedBlockId === block.id} aria-controls="manager-subblocks" onClick={() => { setSelectedBlockId(block.id === selectedBlockId ? null : block.id); resetForm(); }}>
+                <button type="button" className="manager-select" aria-expanded={selectedBlockId === block.id} aria-controls="manager-subblocks" onClick={() => { setSelectedBlockId(block.id === selectedBlockId ? null : block.id); setError(""); }}>
                   <strong>{localized(block, "name")}</strong>
                   <small>{block.subblock_count} subblock{block.subblock_count === 1 ? "" : "s"}</small>
                 </button>
@@ -98,15 +177,15 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
                 </div>
               </div>
             ))}
-            {!blocks.length && <p className="muted">No blocks yet.</p>}
+            {!visibleBlocks.length && <p className="muted">{search ? "No blocks match your search." : "No blocks yet."}</p>}
           </div>
         </div>
         <div className="manager-pane" id="manager-subblocks">
           <div className="manager-pane-head">
             <h3>{selectedBlock ? `Subblocks · ${localized(selectedBlock, "name")}` : "Subblocks"}</h3>
-            <button type="button" className="button button-primary button-small" disabled={!selectedBlock} onClick={() => selectedBlock && openAddSubblock(selectedBlock.id)}>+ Add subblock</button>
+            <button type="button" className="button button-primary button-small" disabled={!blocks.length} onClick={() => openAddSubblock(selectedBlock?.id)}>+ Add subblock</button>
           </div>
-          {!selectedBlock ? <p className="muted">Select a block to view its subblocks.</p> : (
+          {!selectedBlock ? <p className="muted">Select a block on the left to see its subblocks, or click + Add subblock to pick one.</p> : (
             <div className="manager-list">
               {visibleSubblocks.map((sub) => (
                 <div key={sub.id} className="manager-row">
@@ -125,35 +204,12 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
           )}
         </div>
       </div>
-
-      {mode !== "idle" && (
-        <form className="lm-record-form manager-form" onSubmit={save}>
-          <h3>
-            {mode === "add-block" && "Add block"}
-            {mode === "edit-block" && "Edit block"}
-            {mode === "add-subblock" && `Add subblock${selectedBlock ? ` in ${localized(selectedBlock, "name")}` : ""}`}
-            {mode === "edit-subblock" && "Edit subblock"}
-          </h3>
-          <div className="lm-form-grid">
-            <label>Name<input required maxLength={50} value={name} onChange={(e) => setName(e.target.value)} /></label>
-            <label>Arabic name (optional)<input dir="rtl" maxLength={50} value={nameAr} onChange={(e) => setNameAr(e.target.value)} /></label>
-          </div>
-          <div className="lm-inline-actions">
-            <button className="button button-primary" disabled={busy || ((mode === "add-subblock" || mode === "edit-subblock") && !selectedBlockId)}>
-              {busy ? "Saving…" : "Save"}
-            </button>
-            <button className="button button-secondary" type="button" onClick={resetForm}>Cancel</button>
-          </div>
-        </form>
-      )}
     </>
   );
 
-  if (page) {
-    return <section className="panel manager-page-panel"><div className="panel-head"><div><span className="eyebrow">LOCATIONS</span><h2>Blocks & subblocks</h2><p>Click a block to see its subblocks. Add, edit or delete locations here.</p></div></div><div className="panel-body">{content}</div></section>;
-  }
-
-  return (
+  const wrapper = page ? (
+    <section className="panel manager-page-panel"><div className="panel-head"><div><span className="eyebrow">LOCATIONS</span><h2>Blocks & subblocks</h2><p>Click a block to see its subblocks. Add, edit or delete locations in a popup form.</p></div></div><div className="panel-body">{content}</div></section>
+  ) : (
     <>
       <button className="button button-secondary" type="button" onClick={() => { setOpen(true); setError(""); setNotice(""); }}>
         Manage blocks & subblocks
@@ -170,4 +226,6 @@ export default function Locations({ blocks, subblocks, refresh, page = false }: 
       )}
     </>
   );
+
+  return <>{wrapper}{formModal}</>;
 }

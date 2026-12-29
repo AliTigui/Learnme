@@ -2158,7 +2158,7 @@ class Command(BaseCommand):
         if fulfillment == Sale.FulfillmentMethod.DELIVERY:
             Delivery.objects.create(
                 sale=sale,
-                provider=Delivery.Provider.IN_HOUSE,
+                provider=Delivery.Provider.YALIDINE,
                 status=Delivery.Status.DELIVERED,
                 recipient_name=delivery_address.recipient_name,
                 phone=delivery_address.phone,

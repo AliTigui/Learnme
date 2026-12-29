@@ -83,17 +83,115 @@ class CheckoutTests(APITestCase):
     def test_delivery_with_address_still_creates_delivery(self):
         response = self.checkout(fulfillment_method="DELIVERY", delivery={
             "recipient_name": "Customer", "phone": "0555000000", "address_line": "1 Test Street",
-            "city": "Algiers", "wilaya": "Algiers", "provider": "IN_HOUSE",
+            "city": "Algiers", "wilaya": "Algiers",
         })
         self.assertEqual(response.status_code, 201, response.data)
         delivery = Delivery.objects.get(sale_id=response.data["id"])
         self.assertEqual(delivery.address_line, "1 Test Street")
+        self.assertEqual(delivery.provider, Delivery.Provider.YALIDINE)
         self.assertIsNotNone(delivery.management_task_id)
+
+    def test_delivery_rejects_non_yalidine_carrier(self):
+        response = self.checkout(fulfillment_method="DELIVERY", delivery={
+            "recipient_name": "Customer", "phone": "0555000000", "address_line": "1 Test Street",
+            "city": "Algiers", "wilaya": "Algiers", "provider": "IN_HOUSE",
+        })
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Delivery.objects.exists())
 
     def test_checkout_does_not_use_other_customers_cart(self):
         self.client.force_authenticate(make_customer("other-pickup-customer"))
         self.assertEqual(self.checkout(fulfillment_method="IN_STORE").status_code, 400)
         self.assertEqual(Sale.objects.count(), 0)
+
+
+class DeliveryTrackingTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user("delivery-staff", password="test-pass-12345", is_staff=True)
+        self.customer = make_customer("delivery-customer")
+        self.product = make_product("DELIV-001", price="200.00")
+        Stock_Update.objects.create(product=self.product, action_type="IN", quantity=50, user=self.staff)
+        self.client.force_authenticate(self.staff)
+
+    def make_delivery_sale(self, delivery_status):
+        sale = Sale.objects.create(
+            customer=self.customer,
+            customer_name="Delivery Customer",
+            created_by=self.staff,
+            fulfillment_method=Sale.FulfillmentMethod.DELIVERY,
+            status=Sale.Status.RETURNED if delivery_status == "RETURNED" else (
+                Sale.Status.CANCELLED if delivery_status == "CANCELLED" else Sale.Status.CONFIRMED
+            ),
+            subtotal=Decimal("200"), total=Decimal("200"),
+        )
+        return Delivery.objects.create(
+            sale=sale,
+            provider=Delivery.Provider.YALIDINE,
+            status=delivery_status,
+            recipient_name="Delivery Customer",
+            phone="0555000000",
+            address_line="12 Didouche Mourad",
+            city="Algiers",
+            wilaya="Algiers",
+        )
+
+    def test_pos_sale_defaults_and_enforces_yalidine(self):
+        payload = {
+            "fulfillment_method": "DELIVERY",
+            "items": [{"product_id": self.product.id, "quantity": 1}],
+            "delivery": {
+                "recipient_name": "Customer", "phone": "0555000000",
+                "address_line": "5 Test Street", "city": "Oran", "wilaya": "Oran",
+            },
+        }
+        response = self.client.post("/store/api/sales/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(Delivery.objects.get(sale_id=response.data["id"]).provider, "YALIDINE")
+
+        payload["delivery"]["provider"] = "ALGERIA_POST"
+        response = self.client.post("/store/api/sales/", payload, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+
+    def test_awaiting_delivery_and_include_closed_lists(self):
+        open_delivery = self.make_delivery_sale("SHIPPED")
+        done_delivery = self.make_delivery_sale("DELIVERED")
+        returned_delivery = self.make_delivery_sale("RETURNED")
+        cancelled_delivery = self.make_delivery_sale("CANCELLED")
+
+        open_ids = {row["id"] for row in self.client.get("/store/api/sales/awaiting-delivery/").data}
+        self.assertIn(open_delivery.sale_id, open_ids)
+        self.assertNotIn(done_delivery.sale_id, open_ids)
+        self.assertNotIn(returned_delivery.sale_id, open_ids)
+
+        all_rows = self.client.get("/store/api/sales/awaiting-delivery/?include_closed=1").data
+        all_ids = {row["id"] for row in all_rows}
+        self.assertTrue({open_delivery.sale_id, done_delivery.sale_id, returned_delivery.sale_id} <= all_ids)
+        self.assertNotIn(cancelled_delivery.sale_id, all_ids)
+
+        from exports.datasets import build_store_deliveries
+
+        sheet = build_store_deliveries({})
+        carrier_idx = sheet.headers.index("Carrier")
+        label_idx = sheet.headers.index("Status (UI)")
+        code_idx = sheet.headers.index("Status code")
+        self.assertTrue(sheet.rows)
+        for row in sheet.rows:
+            self.assertEqual(row[carrier_idx], "Yalidine")
+            self.assertIn(row[label_idx], {"Pending", "Completed", "Returned"})
+            self.assertEqual(row[label_idx], {"PENDING": "Pending", "DELIVERED": "Completed", "RETURNED": "Returned"}[row[code_idx]])
+
+        pending_sheet = build_store_deliveries({"status": "PENDING"})
+        self.assertIn(open_delivery.sale.reference, {r[sheet.headers.index("Sale reference")] for r in pending_sheet.rows})
+        self.assertNotIn(done_delivery.sale.reference, {r[sheet.headers.index("Sale reference")] for r in pending_sheet.rows})
+
+    def test_delivery_serializer_rejects_non_yalidine_patch(self):
+        delivery = self.make_delivery_sale("PENDING")
+        bad = self.client.patch(f"/store/api/deliveries/{delivery.id}/", {"provider": "IN_HOUSE"}, format="json")
+        self.assertEqual(bad.status_code, 400, bad.data)
+        ok = self.client.patch(f"/store/api/deliveries/{delivery.id}/", {"provider": "YALIDINE", "status": "DELIVERED"}, format="json")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, Delivery.Status.DELIVERED)
 
 
 class InvoiceTests(APITestCase):

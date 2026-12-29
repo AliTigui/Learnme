@@ -250,9 +250,9 @@ def _create_sale(*, actor, customer, lines, fulfillment_method, delivery_data=No
         required = ("recipient_name", "phone", "address_line", "city", "wilaya")
         if not delivery_data or any(not str(delivery_data.get(field, "")).strip() for field in required):
             raise ValidationError({"delivery": "Recipient, phone, address, city and wilaya are required for delivery."})
-        provider = delivery_data.get("provider", Delivery.Provider.IN_HOUSE)
-        if provider not in Delivery.Provider.values:
-            raise ValidationError({"delivery": "Choose a supported delivery provider."})
+        provider = str(delivery_data.get("provider") or Delivery.Provider.YALIDINE)
+        if provider != Delivery.Provider.YALIDINE:
+            raise ValidationError({"delivery": {"provider": "Only Yalidine is available as a delivery carrier."}})
 
     sale = Sale.objects.create(
         customer=customer,
@@ -295,7 +295,7 @@ def _create_sale(*, actor, customer, lines, fulfillment_method, delivery_data=No
         data = delivery_data
         delivery = Delivery.objects.create(
             sale=sale,
-            provider=data.get("provider", Delivery.Provider.IN_HOUSE),
+            provider=Delivery.Provider.YALIDINE,
             recipient_name=data["recipient_name"],
             phone=data["phone"],
             address_line=data["address_line"],
@@ -1419,15 +1419,21 @@ class SaleViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"], permission_classes=[IsStoreStaff], url_path="awaiting-delivery")
     def awaiting_delivery(self, request):
-        """Delivery sales whose parcels are still out or waiting to go out."""
+        """Delivery sales for tracking; by default only parcels still awaiting closure."""
+        include_closed = str(request.query_params.get("include_closed", "")).strip().lower() in {"1", "true", "yes"}
         queryset = (
             self.get_queryset()
+            .select_related("delivery")
             .filter(fulfillment_method=Sale.FulfillmentMethod.DELIVERY)
-            .exclude(status__in=[Sale.Status.CANCELLED, Sale.Status.RETURNED])
-            .exclude(delivery__status__in=[Delivery.Status.DELIVERED, Delivery.Status.RETURNED, Delivery.Status.CANCELLED])
-            .order_by("created_at")
+            .exclude(status=Sale.Status.CANCELLED)
+            .exclude(delivery__status=Delivery.Status.CANCELLED)
         )
-        return Response(SaleSerializer(queryset, many=True).data)
+        if not include_closed:
+            queryset = queryset.exclude(status=Sale.Status.RETURNED).exclude(
+                delivery__status__in=[Delivery.Status.DELIVERED, Delivery.Status.RETURNED]
+            )
+        ordering = "-created_at" if include_closed else "created_at"
+        return Response(SaleSerializer(queryset.order_by(ordering), many=True).data)
 
     @action(detail=True, methods=["post"], permission_classes=[IsStoreStaff], url_path="return")
     @transaction.atomic

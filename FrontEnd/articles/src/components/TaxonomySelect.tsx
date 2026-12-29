@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useAnchoredPopup } from '../../../shared/useAnchoredPopup'
 import { Plus, X } from 'lucide-react'
 import type { Taxonomy } from '../types'
 
@@ -30,7 +32,12 @@ export default function TaxonomySelect({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
+  const { triggerRef, panelRef, panelStyle, listStyle } = useAnchoredPopup({
+    open,
+    onClose: () => setOpen(false),
+    minWidth: 220,
+    preferredMaxHeight: 290,
+  })
 
   const selectedItems = useMemo(
     () => options.filter((item) => selected.includes(keyOf(item))),
@@ -46,22 +53,6 @@ export default function TaxonomySelect({
       query.trim() &&
       !options.some((item) => item.name.trim().toLowerCase() === query.trim().toLowerCase()),
   )
-
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
 
   function toggle(item: Taxonomy) {
     const key = keyOf(item)
@@ -86,9 +77,10 @@ export default function TaxonomySelect({
   }
 
   return (
-    <div className={`taxonomy-select ${compact ? 'taxonomy-select-compact' : ''}`} ref={root}>
+    <div className={`taxonomy-select ${compact ? 'taxonomy-select-compact' : ''}`}>
       <span className="taxonomy-select-label">{label}</span>
       <button
+        ref={triggerRef}
         type="button"
         className={`taxonomy-control ${open ? 'open' : ''}`}
         onClick={() => setOpen((value) => !value)}
@@ -121,11 +113,12 @@ export default function TaxonomySelect({
         <span className="taxonomy-caret">▾</span>
       </button>
 
-      {open && (
-        <div className="taxonomy-menu">
+      {open && createPortal(
+        <div ref={panelRef} className="taxonomy-menu" style={panelStyle}>
           <input
             autoFocus
             className="taxonomy-search"
+            style={{ flexShrink: 0 }}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -137,7 +130,7 @@ export default function TaxonomySelect({
             placeholder={`Search ${label.toLowerCase()}…`}
             aria-label={`Search ${label.toLowerCase()}`}
           />
-          <div className="taxonomy-menu-list" role="listbox" aria-multiselectable="true">
+          <div className="taxonomy-menu-list" role="listbox" aria-multiselectable="true" style={listStyle}>
             {visible.map((item) => {
               const key = keyOf(item)
               const active = selected.includes(key)
@@ -164,7 +157,8 @@ export default function TaxonomySelect({
               </button>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

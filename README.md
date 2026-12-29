@@ -73,6 +73,7 @@ Staff are Django users with the staff flag. Students and shop customers are norm
 | `/admin/` | Staff | Workspace hub; database administration is at `/admin/django/` |
 | `/courses/` | Visitors, students, school staff | Course/program catalogue, learning account and school workspace |
 | `/articles/` | Visitors and editors | Journal and rich-text editorial studio |
+| `/exports/` | Staff and superusers | Export Center: real `.xlsx` datasets, bundles, full-database exports and JSON backups |
 
 Sign-in for the school and the shop uses `/api/token/`. A new token is issued at `/api/token/refresh/`.
 
@@ -153,6 +154,43 @@ Build each frontend with `npm ci && npm run build` from its directory, then run
 
 [Project configuration](StoreApp/README.md) explains shared Django responsibilities.
 
+
+## Excel & full-database exports
+
+Open **Export Center** at `/exports/` (linked in staff navigation across apps).
+Exports are also available directly inside workspaces via **Export Excel** buttons
+(filtered on-screen tables export exactly the rows you see).
+
+- **Single datasets** (`/exports/xlsx/<key>/`) — 31 curated datasets (courses,
+  students, applications, classes, attendance, payments, products, stock
+  movements, sales, customers, deliveries, quotations, tasks, reminders, articles,
+  and more) as styled `.xlsx` files with frozen headers, auto-filters, number/date
+  formats, formula-injection protection, and multi-table sheets flattened cleanly.
+- **Custom bundles** (`/exports/bundle.xlsx?datasets=...`) — combine up to 12
+  datasets into one workbook (one sheet per dataset, flattened extra tables
+  appended).
+- **Full database workbook** (`/exports/full/database.xlsx`) — every table in one
+  `.xlsx` (`Overview` sheet first). Staff and superusers can download this; it never
+  includes password hashes, sessions, or auth tokens.
+- **Account/worker datasets and JSON backup — superuser only**: `accounts.users`,
+  `team.workers`, `team.worker_payments`, and `/exports/full/database.json`
+  (Django `dumpdata` including password hashes so `loaddata` restores accounts) are
+  restricted to superusers. They are hidden from staff catalogs, return `403` on
+  direct staff requests, and are silently omitted from staff bundles (a bundle of
+  only forbidden datasets returns `400`).
+
+Access requires a staff account (session cookie or JWT Bearer token); anonymous
+HTML requests redirect to login and anonymous API calls return `401` JSON.
+Downloads are generated on the fly in memory with `Content-Disposition: attachment`
+and `Cache-Control: private, no-store` — nothing is written to disk, and export
+events are recorded in the server logs.
+
+To restore a full JSON backup into an empty migrated database:
+
+```bash
+docker compose exec -T web python manage.py loaddata /path/to/backup.json
+```
+
 ## Operations guides
 
 - [Data persistence](docs/DATA_PERSISTENCE.md) — where the database and uploads
@@ -194,9 +232,43 @@ problems. Only `docker compose down -v` deletes the volumes. See
 [Data persistence](docs/DATA_PERSISTENCE.md) for the safe update workflow and
 backup/restore commands.
 
-`https://learnme.prod.page` can use the same image; that host must set
-`DJANGO_USE_HTTPS=true` in its own environment and list the exact hostname in
-`DJANGO_ALLOWED_HOSTS`.
+### Going to production (HTTPS)
+
+`https://learnme.prod.page` uses the same Docker image. Terminate TLS at your
+platform or reverse proxy (Caddy, Nginx, Traefik, or cloud load balancer) and
+forward requests to Gunicorn with `X-Forwarded-Proto: https`. Set in the server's
+`.env`:
+
+```dotenv
+DJANGO_DEBUG=false
+DJANGO_SECRET_KEY=<64+ random characters>
+DJANGO_ALLOWED_HOSTS=learnme.prod.page
+DJANGO_CSRF_TRUSTED_ORIGINS=https://learnme.prod.page
+DJANGO_LAN_ACCESS=false
+DJANGO_USE_HTTPS=true
+DJANGO_SECURE_SSL_REDIRECT=true
+LOAD_DEMO_DATA=false
+```
+
+`DJANGO_USE_HTTPS=true` enables `SECURE_PROXY_SSL_HEADER`, secure session/CSRF
+cookies, HTTPS redirect (with `healthz/` exempted so the container healthcheck
+keeps working over internal HTTP), and HSTS. Loopback hosts `127.0.0.1` and
+`localhost` stay in `ALLOWED_HOSTS` for health checks only.
+
+Before exposing a public server:
+
+1. Replace `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`, and `DJANGO_SUPERUSER_PASSWORD`
+   with strong unique secrets. `DJANGO_SUPERUSER_PASSWORD` only applies on first
+   creation — change an existing admin password with `docker compose exec web python manage.py changepassword admin`.
+2. Never run demo accounts on a public production site. Demo `demo_*` accounts use
+   the shared password `demo12345`. If you seeded staging, either run
+   `python manage.py seed_demo_data --clear` or change every demo password and set
+   `LOAD_DEMO_DATA=false` before going live.
+3. If a reverse proxy runs on the same host, bind Compose to loopback only
+   (`ports: ["127.0.0.1:8000:8000"]`) and set `FORWARDED_ALLOW_IPS=127.0.0.1` so
+   external clients cannot reach Gunicorn directly or spoof `X-Forwarded-Proto`.
+4. Confirm `python manage.py check --deploy` reports no warnings other than ones
+   you intentionally disabled (e.g. `DJANGO_SECURE_SSL_REDIRECT` on HTTP LAN setups).
 
 ### Sample data
 

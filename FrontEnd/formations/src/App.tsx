@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { ModalFrame } from "./components/ModalFrame";
 import {
   ArrowRight, ArrowUpRight, Award, Bell, BookOpen, CalendarDays, Check, CheckCircle2,
   ChevronDown, ChevronRight, CircleHelp, Clock3, Cpu, Download, Filter, GraduationCap,
@@ -10,6 +11,8 @@ import {
 } from "lucide-react";
 import { useI18n } from "./lib/i18n";
 import { SiteHeader, SiteFooter } from "../../shared/SiteChrome";
+import { exportTableToExcel } from "../../shared/exportExcel";
+import { useAnchoredPopup } from "../../shared/useAnchoredPopup";
 import { getAccount } from "../../shared/account";
 import { PasswordChangeForm } from "../../shared/PasswordChange";
 import Teachers, { SessionTeachingForm } from "./components/Teachers";
@@ -125,15 +128,43 @@ function isCancelledEnrollment(item: Enrollment) {
   return CANCELLED_ENROLLMENTS.has(item.status) || item.season_status === "CANCELLED";
 }
 
-function downloadCsv(filename: string, rows: string[][]) {
-  const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+function ExportExcelButton({ filename, headers, rows, sheetName = "Export", label = "Export Excel", className = "outline-btn", disabled = false }: {
+  filename: string;
+  headers: Array<string | number>;
+  rows: unknown[][];
+  sheetName?: string;
+  label?: string;
+  className?: string;
+  disabled?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  return <span className="excel-export-control" style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 3 }}>
+    <button
+      type="button"
+      className={className}
+      disabled={busy || disabled}
+      onClick={async () => {
+        if (busy) return;
+        setBusy(true);
+        setDone(false);
+        setError("");
+        try {
+          await exportTableToExcel(filename, headers, rows, sheetName);
+          setDone(true);
+          window.setTimeout(() => setDone(false), 2500);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Could not export Excel file.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Download size={15} /> {busy ? "Exporting…" : done ? "Downloaded ✓" : label}
+    </button>
+    {error && <small role="alert" style={{ color: "#c0564f", fontSize: 11, maxWidth: 280 }}>{error}</small>}
+  </span>;
 }
 
 async function fetchStoreProducts(): Promise<StoreProduct[]> {
@@ -169,41 +200,14 @@ function SelectMenu({ value, onChange, options, placeholder = "Choose", label, c
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const { triggerRef, panelRef, panelStyle, listStyle } = useAnchoredPopup({
+    open,
+    onClose: () => setOpen(false),
+    minWidth: 240,
+    preferredMaxHeight: 300,
+  });
   const current = options.find((option) => option.value === value);
   const visible = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
-
-  const place = () => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const width = Math.max(rect.width, 240);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const below = window.innerHeight - rect.bottom;
-    const top = below < 260 && rect.top > 260 ? Math.max(8, rect.top - 280) : rect.bottom + 6;
-    setBox({ top, left, width });
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open]);
 
   return <div className={`select-menu ${compact ? "compact" : ""} ${disabled ? "disabled" : ""}`}>
     <button
@@ -217,16 +221,16 @@ function SelectMenu({ value, onChange, options, placeholder = "Choose", label, c
       onClick={() => {
         if (disabled) return;
         if (open) setOpen(false);
-        else { setQuery(""); place(); setOpen(true); }
+        else { setQuery(""); setOpen(true); }
       }}
     >
       <span>{current?.label || placeholder}</span>
       <ChevronDown size={15} />
     </button>
-    {open && box && createPortal(
-      <div ref={panelRef} className="select-menu-panel" role="listbox" aria-label={label} style={{ top: box.top, left: box.left, width: box.width }}>
-        {options.length > 5 && <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this list..." />}
-        <div className="select-menu-options">
+    {open && createPortal(
+      <div ref={panelRef} className="select-menu-panel" role="listbox" aria-label={label} style={panelStyle}>
+        {options.length > 5 && <input autoFocus style={{ flexShrink: 0 }} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this list..." />}
+        <div className="select-menu-options" style={listStyle}>
           {visible.map((option) => <button type="button" key={`${option.value}-${option.label}`} role="option" aria-selected={option.value === value} className={option.value === value ? "selected" : ""} onClick={() => { onChange(option.value); setOpen(false); }}>{option.label}</button>)}
           {!visible.length && <p>No matches in this list.</p>}
         </div>
@@ -245,9 +249,12 @@ function MultiSelectMenu({ values, onChange, options, placeholder = "Choose", la
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const { triggerRef, panelRef, panelStyle, listStyle } = useAnchoredPopup({
+    open,
+    onClose: () => setOpen(false),
+    minWidth: 260,
+    preferredMaxHeight: 300,
+  });
   const chosen = options.filter((option) => values.includes(option.value));
   const visible = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
   const summary = chosen.length === 0
@@ -255,36 +262,6 @@ function MultiSelectMenu({ values, onChange, options, placeholder = "Choose", la
     : chosen.length <= 2
       ? chosen.map((option) => option.label).join(", ")
       : `${chosen.length} selected`;
-
-  const place = () => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const width = Math.max(rect.width, 260);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const below = window.innerHeight - rect.bottom;
-    const top = below < 300 && rect.top > 300 ? Math.max(8, rect.top - 320) : rect.bottom + 6;
-    setBox({ top, left, width });
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open]);
 
   return <div className="select-menu multi-select">
     <button
@@ -296,16 +273,16 @@ function MultiSelectMenu({ values, onChange, options, placeholder = "Choose", la
       aria-expanded={open}
       onClick={() => {
         if (open) setOpen(false);
-        else { setQuery(""); place(); setOpen(true); }
+        else { setQuery(""); setOpen(true); }
       }}
     >
       <span>{summary}</span>
       <ChevronDown size={15} />
     </button>
-    {open && box && createPortal(
-      <div ref={panelRef} className="select-menu-panel" role="listbox" aria-label={label} aria-multiselectable="true" style={{ top: box.top, left: box.left, width: box.width }}>
-        <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this list..." />
-        <div className="select-menu-options">
+    {open && createPortal(
+      <div ref={panelRef} className="select-menu-panel" role="listbox" aria-label={label} aria-multiselectable="true" style={panelStyle}>
+        <input autoFocus style={{ flexShrink: 0 }} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this list..." />
+        <div className="select-menu-options" style={listStyle}>
           {visible.map((option) => {
             const selected = values.includes(option.value);
             return <button type="button" key={option.value} role="option" aria-selected={selected} className={selected ? "selected multi-selected" : ""} onClick={() => onChange(selected ? values.filter((value) => value !== option.value) : [...values, option.value])}>
@@ -1053,7 +1030,7 @@ function StaffShell(props: {
       <div className="staff-workspace"><div><b>Courses</b><small>Staff workspace</small></div></div>
       <div className="sidebar-label">WORKSPACE</div>
       <nav>{nav.map(([key, label, Icon]) => <button key={key} className={props.page === key ? "active" : ""} onClick={() => { props.setPage(key); setSidebarOpen(false); }}><Icon size={18} />{label}{key === "applications" && props.pendingCount > 0 && <span className="nav-count">{props.pendingCount}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><a className="text-btn" href="/admin/">All workspaces →</a></div>
+      <div className="sidebar-bottom" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}><a className="text-btn" href="/exports/">Export Center ↗</a><a className="text-btn" href="/admin/">All workspaces →</a></div>
     </aside>
     <div className="staff-main">
       <header className="staff-topbar">
@@ -1191,12 +1168,10 @@ function ApplicationsPage(props: { enrollments: Enrollment[]; seasons: Season[];
     const ok = await props.runMutation(() => api.post(`/enrollments/${item.id}/change-status/`, { status, note: notes[item.id] || "" }), "Application status updated.");
     if (ok) setNotes((current) => ({ ...current, [item.id]: "" }));
   };
-  const exportRows = () => downloadCsv("learn-me-applications.csv", [
-    ["Student", "Course or program", "Kind", "Season", "Group", "Status", "Payment status", "Entrance fee", "Cancelled", "Applied", "Paid", "Balance"],
-    ...rows.map((item) => [item.student_name, localized(item, "target_title"), item.program_id ? "Program" : "Formation", localized(item, "season_name"), item.group_name || "", STATUS_LABELS[item.status], STATUS_LABELS[item.payment_status] || item.payment_status, item.entrance_fee_at_enrollment, isCancelledEnrollment(item) ? "Yes" : "No", dateTimeLabel(item.applied_at), item.amount_paid, item.balance_due]),
-  ]);
+  const exportHeaders = ["Student", "Course or program", "Kind", "Season", "Group", "Status", "Payment status", "Entrance fee (DZD)", "Cancelled", "Applied", "Paid (DZD)", "Balance (DZD)"];
+  const exportData = rows.map((item) => [item.student_name, localized(item, "target_title"), item.program_id ? "Program" : "Formation", localized(item, "season_name"), item.group_name || "", STATUS_LABELS[item.status], STATUS_LABELS[item.payment_status] || item.payment_status, Number(item.entrance_fee_at_enrollment || 0), isCancelledEnrollment(item) ? "Yes" : "No", dateTimeLabel(item.applied_at), Number(item.amount_paid || 0), Number(item.balance_due || 0)]);
   return <>
-    <StaffPageHeading eyebrow="STUDENT ENROLMENT" title="Applications" subtitle="Filter by course, program, season and payment, then update the next step." actions={<button className="outline-btn" onClick={exportRows}><Download size={15} /> Export view</button>} />
+    <StaffPageHeading eyebrow="STUDENT ENROLMENT" title="Applications" subtitle="Filter by course, program, season and payment, then update the next step." actions={<ExportExcelButton filename="learn-me-applications.xlsx" sheetName="Applications" label="Export Excel" headers={exportHeaders} rows={exportData} />} />
     <div className="staff-toolbar">
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or formation..." /></div>
       <SelectMenu label="Filter applications by course" value={formationId} onChange={(value) => { setFormationId(value); setSeasonId("all"); }} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} />
@@ -1401,7 +1376,7 @@ function SeasonsPage(props: { seasons: Season[]; enrollments: Enrollment[]; stud
   }
 
   return <>
-    <StaffPageHeading eyebrow="SCHEDULING & CAPACITY" title="Seasons" subtitle="Open a season to manage groups, responsible teachers, study times, and students." />
+    <StaffPageHeading eyebrow="SCHEDULING & CAPACITY" title="Seasons" subtitle="Open a season to manage groups, responsible teachers, study times, and students." actions={<ExportExcelButton filename="learn-me-seasons.xlsx" sheetName="Seasons" headers={["Season", "Groups", "Course / Program", "Start date", "End date", "Confirmed", "Capacity", "Remaining places", "Price (DZD)", "Entrance fee (DZD)", "Status"]} rows={rows.map((season) => [localized(season, "name"), season.groups?.length || 0, localized(season, "target_title"), dateLabel(season.starts_on), dateLabel(season.ends_on), season.confirmed_count, season.capacity, season.remaining_places, Number(season.effective_price || 0), Number(season.effective_entrance_fee || 0), STATUS_LABELS[season.status] || season.status])} />} />
     <div className="staff-toolbar">
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search season or formation..." /></div>
       <SelectMenu label="Filter seasons by course" value={formationId} onChange={setFormationId} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} />
@@ -1470,15 +1445,13 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
   const selected = props.students.find((student) => student.id === openId) ?? null;
   const selectedApplications = selected ? applicationsFor(selected) : [];
   const selectedInterests = selected?.interests || [];
-  const exportRows = () => downloadCsv("learn-me-students.csv", [
-    ["Student", "Email", "Phone", "Interests", "Applications", "Cancelled", "Finished", "Course or program", "Kind", "Season", "Status", "Paid", "Balance"],
-    ...rows.flatMap((student) => {
-      const applications = applicationsFor(student);
-      const interests = interestNames(student).join(" | ");
-      if (!applications.length) return [[student.full_name, student.email, student.phone_number, interests, "0", "0", "0", "", "", "", "No application", "", ""]];
-      return applications.map((item) => [student.full_name, student.email, student.phone_number, interests, String(applications.length), String(applications.filter(isCancelledEnrollment).length), String(applications.filter((a) => a.status === "COMPLETED").length), localized(item, "target_title"), item.program_id ? "Program" : "Formation", localized(item, "season_name"), STATUS_LABELS[item.status], item.amount_paid, item.balance_due]);
-    }),
-  ]);
+  const exportHeaders = ["Student", "Email", "Phone", "Interests", "Applications", "Cancelled", "Finished", "Course or program", "Kind", "Season", "Status", "Paid (DZD)", "Balance (DZD)"];
+  const exportData = rows.flatMap((student) => {
+    const applications = applicationsFor(student);
+    const interests = interestNames(student).join(" | ");
+    if (!applications.length) return [[student.full_name, student.email, student.phone_number, interests, 0, 0, 0, "", "", "", "No application", 0, 0]];
+    return applications.map((item) => [student.full_name, student.email, student.phone_number, interests, applications.length, applications.filter(isCancelledEnrollment).length, applications.filter((a) => a.status === "COMPLETED").length, localized(item, "target_title"), item.program_id ? "Program" : "Formation", localized(item, "season_name"), STATUS_LABELS[item.status], Number(item.amount_paid || 0), Number(item.balance_due || 0)]);
+  });
 
   if (selected) {
     const enrollmentIds = new Set(selectedApplications.map((item) => item.id));
@@ -1620,7 +1593,7 @@ function StudentsPage(props: { students: StudentProfile[]; enrollments: Enrollme
   }
 
   return <>
-    <StaffPageHeading eyebrow="LEARNER DIRECTORY" title="Students" subtitle="See applications, interests, finished courses, cancellations and attendance for every student." actions={<button className="outline-btn" onClick={exportRows}><Download size={15} /> Export view</button>} />
+    <StaffPageHeading eyebrow="LEARNER DIRECTORY" title="Students" subtitle="See applications, interests, finished courses, cancellations and attendance for every student." actions={<ExportExcelButton filename="learn-me-students.xlsx" sheetName="Students" label="Export Excel" headers={exportHeaders} rows={exportData} />} />
     <div className="staff-toolbar">
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, email, phone, course or interest..." /></div>
       <SelectMenu label="Filter students by course" value={formationId} onChange={setFormationId} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} />
@@ -1696,7 +1669,7 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
     const unmarked = roster.filter((item) => !record(item.id)).length;
     const stillDue = roster.filter((item) => Number(item.balance_due) > 0).length;
     return <>
-      <StaffPageHeading eyebrow="CLASS DETAIL" title={selectedSession.topic || `Session ${selectedSession.session_number}`} subtitle={`${localized(selectedSeason, "name") || ""} · ${selectedSession.group_name || "All groups"} · ${dateLabel(selectedSession.date)}. Set class details, who came, and payments.`} actions={<div className="heading-actions"><button className="outline-btn" onClick={() => props.setAttendanceSessionId("")}>← Back to classes</button><button className="outline-btn" onClick={markAllPresent}>Mark remaining present</button></div>} />
+      <StaffPageHeading eyebrow="CLASS DETAIL" title={selectedSession.topic || `Session ${selectedSession.session_number}`} subtitle={`${localized(selectedSeason, "name") || ""} · ${selectedSession.group_name || "All groups"} · ${dateLabel(selectedSession.date)}. Set class details, who came, and payments.`} actions={<div className="heading-actions"><button className="outline-btn" onClick={() => props.setAttendanceSessionId("")}>← Back to classes</button><ExportExcelButton filename={`attendance-session-${selectedSession.session_number}.xlsx`} sheetName="Attendance" label="Export attendance" headers={["Student", "Course", "Attendance", "Payment status", "Paid (DZD)", "Balance due (DZD)"]} rows={roster.map((enrollment) => { const rec = record(enrollment.id); return [enrollment.student_name, localized(enrollment, "target_title"), rec?.status ? (STATUS_LABELS[rec.status] || rec.status) : "Unmarked", STATUS_LABELS[enrollment.payment_status] || enrollment.payment_status, Number(enrollment.amount_paid || 0), Number(enrollment.balance_due || 0)]; })} /><button className="outline-btn" onClick={markAllPresent}>Mark remaining present</button></div>} />
       <div className="attendance-controls">
         <div className="attendance-count"><b>{present}<small> / {roster.length}</small></b><span>{unmarked ? `${unmarked} unmarked` : "Present"}</span>{stillDue > 0 && <small className="due-flag">{stillDue} still owe</small>}</div>
         <div className="attendance-count"><b>{completedHours.toFixed(2)}<small>{plannedHours > 0 ? ` / ${plannedHours}` : ""}</small></b><span>Completed hours</span></div>
@@ -1755,7 +1728,7 @@ function AttendancePage(props: { seasons: Season[]; formations: Formation[]; pro
   }
 
   return <>
-    <StaffPageHeading eyebrow="CLASSES & ATTENDANCE" title="Classes" subtitle="Choose a season, then open a class to set details, attendance, and payments." />
+    <StaffPageHeading eyebrow="CLASSES & ATTENDANCE" title="Classes" subtitle="Choose a season, then open a class to set details, attendance, and payments." actions={selectedSeason ? <ExportExcelButton filename={`classes-${selectedSeason.id}.xlsx`} sheetName="Classes" headers={["#", "Date", "Start", "End", "Group", "Topic", "Teacher", "Hours", "Status"]} rows={seasonSessions.map((session) => [session.session_number, dateLabel(session.date), session.starts_at || "", session.ends_at || "", session.group_name || "All groups", session.topic || "", session.substitute_teacher_name ? `${session.substitute_teacher_name} (sub)` : (session.teacher_name || ""), Number(session.hours || 0), session.is_completed ? "Completed" : "Planned"])} /> : undefined} />
     <div className="attendance-controls">
       <label><span>Course</span><SelectMenu label="Filter classes by formation" value={formationId} onChange={(value) => { setFormationId(value); props.setAttendanceSeasonId(""); props.setAttendanceSessionId(""); setGroupFilter("all"); }} options={[{ value: "all", label: "All courses" }, ...props.formations.map((formation) => ({ value: String(formation.id), label: localized(formation, "title") }))]} /></label>
       <label><span>Season</span><SelectMenu label="Class season" value={seasonValue} placeholder="Choose a season" onChange={(value) => { props.setAttendanceSeasonId(value); props.setAttendanceSessionId(""); setGroupFilter("all"); }} options={seasonChoices.map((season) => ({ value: String(season.id), label: `${localized(season, "name")} · ${localized(season, "target_title")}` }))} /></label>
@@ -2008,7 +1981,7 @@ function CataloguePage(props: { formations: Formation[]; categories: Category[];
     return true;
   });
   return <>
-    <StaffPageHeading eyebrow="CONTENT MANAGEMENT" title="Courses" subtitle="Create, filter, and edit your courses." actions={<button className="btn btn-primary" onClick={() => props.onEdit({ kind: "formation" })}><Plus size={15} /> Add course</button>} />
+    <StaffPageHeading eyebrow="CONTENT MANAGEMENT" title="Courses" subtitle="Create, filter, and edit your courses." actions={<div className="heading-actions"><ExportExcelButton filename="learn-me-courses.xlsx" sheetName="Courses" headers={["Course", "Teacher", "Categories", "Tags", "Level", "Delivery mode", "Duration (h)", "Price (DZD)", "Entrance fee (DZD)", "Status"]} rows={rows.map((formation) => [localized(formation, "title"), formation.teacher_name || "", (formation.categories || []).map((c) => localized(c, "name")).join(", "), (formation.tags || []).map((t) => localized(t, "name")).join(", "), levelLabel(formation.level), deliveryModeLabel(formation.delivery_mode || "ONSITE"), Number(formation.duration_hours || 0), Number(formation.price || 0), Number(formation.entrance_fee || 0), formation.is_published ? "Published" : "Draft"])} /><button className="btn btn-primary" onClick={() => props.onEdit({ kind: "formation" })}><Plus size={15} /> Add course</button></div>} />
     <div className="staff-toolbar">
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search courses..." /></div>
       <SelectMenu label="Filter by category" value={categoryId} onChange={setCategoryId} options={[{ value: "all", label: "All categories" }, ...props.categories.map((category) => ({ value: String(category.id), label: localized(category, "name") }))]} />
@@ -2058,7 +2031,7 @@ function ProgramsPage(props: { programs: Program[]; formations: Formation[]; cat
     return true;
   });
   return <>
-    <StaffPageHeading eyebrow="LEARNING PATHS" title="Programs" subtitle="Group formations into a sequence with one program price." actions={<button className="btn btn-primary" onClick={() => props.onEdit({ kind: "program" })}><Plus size={15} /> Add program</button>} />
+    <StaffPageHeading eyebrow="LEARNING PATHS" title="Programs" subtitle="Group formations into a sequence with one program price." actions={<div className="heading-actions"><ExportExcelButton filename="learn-me-programs.xlsx" sheetName="Programs" headers={["Program", "Summary", "Courses", "Categories", "Price (DZD)", "Entrance fee (DZD)", "Status"]} rows={rows.map((program) => { const linked = program.formations.map((item) => formationById.get(item.id)).filter(Boolean) as Formation[]; const cats = [...new Map([...(program.categories || []), ...linked.flatMap((f) => f.categories || [])].map((c) => [c.id, c])).values()]; return [localized(program, "title"), localized(program, "summary") || "", program.formations.map((i) => localized(i, "title")).join(", "), cats.map((c) => localized(c, "name")).join(", "), Number(program.price || 0), Number(program.entrance_fee || 0), program.is_published ? "Published" : "Draft"]; })} /><button className="btn btn-primary" onClick={() => props.onEdit({ kind: "program" })}><Plus size={15} /> Add program</button></div>} />
     <div className="staff-toolbar">
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search programs..." /></div>
       <SelectMenu label="Filter by course" value={courseId} onChange={setCourseId} options={[{ value: "all", label: "All courses" }, ...props.formations.map((f) => ({ value: String(f.id), label: localized(f, "title") }))]} />
@@ -2124,10 +2097,6 @@ function WhyCard({ icon, number, title, text }: { icon: ReactNode; number: strin
 function EmptyState({ title, body, action }: { title: string; body: string; action: () => void }) {
   return <div className="empty-state"><span><Search size={22} /></span><h3>{title}</h3><p>{body}</p><button className="outline-btn" onClick={action}>Continue <ArrowRight size={15} /></button></div>;
 }
-function ModalFrame({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className={`modal-card ${wide ? "modal-wide" : ""}`}><button className="modal-close icon-btn" onClick={onClose}><X size={19} /></button><div className="modal-eyebrow">LEARN ME · TAKE YOUR MIND UP</div><h2>{title}</h2>{children}</div></div>;
-}
-
 function AuthModal({ mode, busy, onClose, onLogin, onRegister, onSwitch }: { mode: "login" | "register"; busy: boolean; onClose: () => void; onLogin: (username: string, password: string) => void; onRegister: (payload: Record<string, string>) => void; onSwitch: () => void }) {
   const [form, setForm] = useState({ username: "", email: "", first_name: "", last_name: "", phone_number: "", guardian_phone: "", is_minor: "", address_line: "", city: "", wilaya: "", postal_code: "", password: "", account_type: "BOTH" });
   const update = (field: keyof typeof form, value: string) => setForm((current) => ({ ...current, [field]: value }));

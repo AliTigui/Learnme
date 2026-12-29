@@ -4,6 +4,7 @@ import TaskModal from "./components/TaskModal";
 import ReminderModal from "./components/ReminderModal";
 import { useI18n } from "./lib/i18n";
 import { SiteHeader, SiteFooter } from "../../shared/SiteChrome";
+import { downloadExcel } from "../../shared/exportExcel";
 import { currentLanguage } from "../../shared/localizer";
 import Groups from "./components/Groups";
 import { managementApi } from "./lib/api";
@@ -19,7 +20,6 @@ import type {
   Worker,
 } from "./types/management";
 import logo from "./assets/learn-me-logo.png";
-import "./App.css";
 
 type Section = "tasks" | "reminders";
 
@@ -95,6 +95,7 @@ function ManagementWorkspace() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -114,6 +115,29 @@ function ManagementWorkspace() {
     overdue: reminders.filter((reminder) => !reminder.is_completed && isOverdue(reminder.due_date)).length,
     completed: reminders.filter((reminder) => reminder.is_completed).length,
   }), [reminders]);
+
+  async function exportCurrentSection() {
+    if (exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      if (section === "tasks") {
+        await downloadExcel("/exports/xlsx/team.tasks/", {
+          status: taskStatus === "all" ? undefined : taskStatus,
+          group: groupFilter === "all" ? undefined : groupFilter,
+        }, "learnme-tasks.xlsx");
+      } else {
+        await downloadExcel("/exports/xlsx/team.reminders/", {
+          status: reminderStatus === "all" ? undefined : reminderStatus,
+        }, "learnme-reminders.xlsx");
+      }
+      flash("Excel file downloaded.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not export Excel file.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const flash = useCallback((message: string) => {
     setNotice(message);
@@ -330,6 +354,7 @@ function ManagementWorkspace() {
         </nav>
 
         <div className="sidebar-bottom">
+          <a className="button button-outline" href="/exports/" style={{ display: "block", textAlign: "center", marginBottom: 10 }}>Export Center ↗</a>
           <div className="privacy-note"><span className="privacy-dot" /><div><strong>Private workspace</strong><p>Your reminders are only visible to you.</p></div></div>
           <div className="sidebar-user">
             <div className="avatar">{initials(displayName)}</div>
@@ -378,6 +403,7 @@ function ManagementWorkspace() {
                   <div className="filter-tabs" aria-label="Task status filter">
                     {(["pending", "done", "all"] as TaskStatus[]).map((status) => <button key={status} className={taskStatus === status ? "selected" : ""} onClick={() => { setTaskStatus(status); setTaskPage(1); }}>{status === "pending" ? "Open" : status === "done" ? "Completed" : "All"}</button>)}
                   </div>
+                  <button className="button button-outline" onClick={() => void exportCurrentSection()} disabled={exporting}>{exporting ? "Exporting…" : "Export Excel ↓"}</button>
                   <button className="icon-button refresh-button" onClick={() => void loadTasks()} title="Refresh tasks"><Icon name="refresh" /></button>
                 </div>
               </section>
@@ -419,6 +445,7 @@ function ManagementWorkspace() {
                   <div className="filter-tabs" aria-label="Reminder status filter">
                     {(["pending", "done", "all"] as ReminderStatus[]).map((status) => <button key={status} className={reminderStatus === status ? "selected" : ""} onClick={() => { setReminderStatus(status); setReminderPage(1); }}>{status === "pending" ? "Unchecked" : status === "done" ? "Completed" : "All"}</button>)}
                   </div>
+                  <button className="button button-outline" onClick={() => void exportCurrentSection()} disabled={exporting}>{exporting ? "Exporting…" : "Export Excel ↓"}</button>
                   <button className="icon-button refresh-button" onClick={() => void loadReminders()} title="Refresh reminders"><Icon name="refresh" /></button>
                 </div>
               </section>

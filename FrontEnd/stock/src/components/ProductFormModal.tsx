@@ -4,6 +4,7 @@ import { imageUrl, stockApi } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { localized } from "../../../shared/localizer";
 import SearchSelect from "./SearchSelect";
+import Modal from "./Modal";
 
 interface ProductFormModalProps {
   open: boolean;
@@ -195,16 +196,14 @@ export default function ProductFormModal({
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
-      <section className="product-modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title">
-        <div className="modal-header">
-          <div>
-            <span className="eyebrow">PRODUCT CATALOGUE</span>
-            <h2 id="product-modal-title">{product ? "Edit product" : "Add a product"}</h2>
-            <p>Keep product details and storage location up to date.</p>
-          </div>
-          <button className="icon-button modal-close" type="button" onClick={onClose} disabled={saving} aria-label="Close">×</button>
-        </div>
+    <Modal
+      title={product ? "Edit product" : "Add a product"}
+      subtitle="Keep product details and storage location up to date."
+      eyebrow="PRODUCT CATALOGUE"
+      closeDisabled={saving}
+      bodyClassName="product-form-modal-body"
+      onClose={() => { if (!saving) onClose(); }}
+    >
 
         <form onSubmit={handleSubmit} className="product-form">
           <div className="form-layout">
@@ -332,7 +331,6 @@ export default function ProductFormModal({
             </div>
           </div>
         </form>
-      </section>
-    </div>
+    </Modal>
   );
 }

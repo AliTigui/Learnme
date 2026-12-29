@@ -108,8 +108,8 @@ fi
 exec gunicorn \
     --workers "${GUNICORN_WORKERS:-3}" \
     --threads "${GUNICORN_THREADS:-2}" \
-    --timeout "${GUNICORN_TIMEOUT:-60}" \
-    --graceful-timeout "${GUNICORN_GRACEFUL_TIMEOUT:-30}" \
+    --timeout "${GUNICORN_TIMEOUT:-120}" \
+    --graceful-timeout "${GUNICORN_GRACEFUL_TIMEOUT:-45}" \
     --access-logfile - \
     --error-logfile - \
     --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-*}" \

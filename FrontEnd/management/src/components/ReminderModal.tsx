@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import Modal from "./Modal";
 import type { Reminder, ReminderPayload, Worker } from "../types/management";
 
 type Props = {
@@ -59,18 +60,15 @@ export default function ReminderModal({ reminder, isSuperuser, currentUserId, wo
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="modal-card modal-card-compact" role="dialog" aria-modal="true" aria-labelledby="reminder-modal-title">
-        <div className="modal-heading">
-          <div>
-            <span className="eyebrow">PERSONAL ORGANIZER</span>
-            <h2 id="reminder-modal-title">{reminder ? "Edit reminder" : "New reminder"}</h2>
-            <p>{isSuperuser ? "Create a reminder for yourself or a staff member." : "This reminder is private to your account."}</p>
-          </div>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="Close">×</button>
-        </div>
-
-        <form onSubmit={submit} className="modal-form">
+    <Modal
+      title={reminder ? "Edit reminder" : "New reminder"}
+      eyebrow="PERSONAL ORGANIZER"
+      subtitle={isSuperuser ? "Create a reminder for yourself or a staff member." : "This reminder is private to your account."}
+      compact
+      closeDisabled={busy}
+      onClose={() => { if (!busy) onClose(); }}
+    >
+<form onSubmit={submit} className="modal-form">
           <label className="form-field full-field">
             <span>Reminder name</span>
             <input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Call the component supplier" maxLength={200} />
@@ -98,7 +96,6 @@ export default function ReminderModal({ reminder, isSuperuser, currentUserId, wo
             <button type="submit" className="button button-primary" disabled={busy}>{busy ? "Saving…" : reminder ? "Save changes" : "Add reminder"}</button>
           </div>
         </form>
-      </section>
-    </div>
+    </Modal>
   );
 }

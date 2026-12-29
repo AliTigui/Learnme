@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Export Center – Learn Me</title>
+<script>
+  try {
+    var saved = localStorage.getItem('learnme:theme');
+    if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  } catch (error) {}
+</script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
+  :root {
+    --navy: #15546a; --cyan: #1d6e85; --orange: #b47735;
+    --ink: #243841; --muted: #61727a; --line: #dfe5e7;
+    --canvas: #f6f7f8; --paper: #ffffff; --soft: #eef5f7;
+    --green: #27865e; --green-soft: #e8f8ef;
+    --amber: #8a5410; --amber-soft: #fff4e4;
+    --red: #b83b3b; --red-soft: #fdecec;
+    --shadow: 0 14px 38px rgba(20,67,88,.08);
+  }
+  html[data-theme="dark"] {
+    --navy: #69bed2; --cyan: #4da7bd; --orange: #d7a15d;
+    --ink: #e6f0f4; --muted: #9fb5bf; --line: #2c424d;
+    --canvas: #0e1b22; --paper: #16262e; --soft: #1d313b;
+    --green: #6fd3a4; --green-soft: #1b3b2e;
+    --amber: #e7b66b; --amber-soft: #3a2e19;
+    --red: #f08a8a; --red-soft: #402224;
+    --shadow: 0 14px 38px rgba(0,0,0,.3);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'DM Sans',sans-serif;background:var(--canvas);color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased}
+  button,input,select{font:inherit;color:inherit}
+  input::placeholder{color:var(--muted);opacity:1}
+  a{color:inherit;text-decoration:none}
+
+  .topbar{background:#123f50;color:#fff;border-bottom:1px solid rgba(255,255,255,.1)}
+  html[data-theme="dark"] .topbar{background:#10242d}
+  .topbar-inner{max-width:1280px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:12px}
+  .brand-mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#2b8ea7,#15546a);display:grid;place-items:center;font-family:Manrope,sans-serif;font-weight:800;font-size:14px;color:#fff;border:1px solid rgba(255,255,255,.25)}
+  .brand-text small{display:block;font-size:10px;letter-spacing:.16em;color:#9fc7d4;font-weight:700}
+  .brand-text strong{font-family:Manrope,sans-serif;font-size:15px;letter-spacing:.01em}
+  .top-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .top-links a,.top-links button{padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#eaf5f8;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s}
+  .top-links a:hover,.top-links button:hover{background:rgba(255,255,255,.17)}
+
+  .wrap{max-width:1280px;margin:0 auto;padding:28px 24px 80px}
+  .hero{display:grid;grid-template-columns:1.4fr 1fr;gap:20px;margin-bottom:24px}
+  @media(max-width:960px){.hero{grid-template-columns:1fr}}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+  .hero-main{padding:28px;background:linear-gradient(135deg,var(--paper),var(--soft));position:relative;overflow:hidden}
+  .kicker{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase}
+  h1{font-family:Manrope,sans-serif;font-size:30px;line-height:1.2;margin:8px 0 10px;letter-spacing:-.02em}
+  .hero-main p{color:var(--muted);font-size:14.5px;line-height:1.65;max-width:62ch}
+  .pill-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--paper);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--muted)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
+
+  .full-card{padding:22px;display:flex;flex-direction:column;gap:12px}
+  .full-card h2{font-family:Manrope,sans-serif;font-size:18px}
+  .full-card p{color:var(--muted);font-size:13px;line-height:1.55}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border-radius:9px;font-weight:700;font-size:13px;border:1px solid transparent;cursor:pointer;transition:transform .1s,opacity .15s,background .15s}
+  .btn:active{transform:translateY(1px)}
+  .btn[disabled]{opacity:.55;cursor:not-allowed}
+  .btn-primary{background:#15546a;color:#fff}
+  .btn-primary:hover{background:#0f4253}
+  .btn-secondary{background:var(--soft);color:var(--ink);border-color:var(--line)}
+  .btn-secondary:hover{border-color:var(--cyan)}
+  .btn-outline{background:var(--paper);color:var(--navy);border-color:var(--cyan)}
+  .btn-amber{background:var(--amber-soft);color:var(--amber);border-color:var(--amber)}
+  .btn-sm{padding:7px 12px;font-size:12px;border-radius:7px}
+
+  details.restore{border-top:1px dashed var(--line);padding-top:10px;font-size:12px;color:var(--muted)}
+  details.restore summary{cursor:pointer;font-weight:700;color:var(--amber)}
+  details.restore pre{margin-top:8px;padding:10px;border-radius:8px;background:var(--soft);color:var(--ink);overflow-x:auto;font-size:11.5px;white-space:pre-wrap}
+  .warn-note{font-size:11.5px;color:var(--amber);background:var(--amber-soft);border-radius:7px;padding:8px 10px;line-height:1.5}
+
+  .toolbar{padding:16px 18px;margin-bottom:22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:10px;z-index:30}
+  .toolbar-left{display:flex;gap:10px;flex:1;flex-wrap:wrap;align-items:center}
+  .search-input{flex:1;min-width:220px;max-width:380px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+  .group-select{padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--paper);min-width:170px}
+  .selected-count{font-size:12px;font-weight:700;color:var(--navy);background:var(--soft);padding:6px 11px;border-radius:999px}
+  .toolbar-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+  .group-section{margin-bottom:28px}
+  .group-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .group-header h2{font-family:Manrope,sans-serif;font-size:19px;display:flex;align-items:center;gap:10px}
+  .count-chip{font-family:'DM Sans',sans-serif;font-size:11.5px;background:var(--soft);color:var(--muted);padding:3px 9px;border-radius:999px;font-weight:600}
+  .link-btn{background:none;border:0;color:var(--cyan);font-weight:700;font-size:12.5px;cursor:pointer;padding:4px 6px;border-radius:6px}
+  .link-btn:hover{background:var(--soft)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
+  @media(max-width:480px){.grid{grid-template-columns:1fr}}
+  .ds-card{padding:18px;display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);transition:border-color .15s}
+  .ds-card.checked{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(37,131,154,.12)}
+  .ds-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .ds-title-wrap{display:flex;gap:10px;align-items:flex-start}
+  .ds-title-wrap input[type=checkbox]{width:17px;height:17px;margin-top:3px;accent-color:#15546a;cursor:pointer;flex-shrink:0}
+  .ds-title{font-family:Manrope,sans-serif;font-size:15.5px;font-weight:700;line-height:1.35}
+  .ds-count{font-size:11px;font-weight:700;color:var(--cyan);background:var(--soft);padding:3px 8px;border-radius:999px;white-space:nowrap}
+  .ds-desc{color:var(--muted);font-size:12.5px;line-height:1.55;flex:1}
+  .ds-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:2px}
+  .ds-card details{border-top:1px solid var(--line);padding-top:8px}
+  .ds-card details summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--navy);list-style:none;display:flex;justify-content:space-between;align-items:center}
+  .ds-card details summary::after{content:'+';font-size:16px;color:var(--muted)}
+  .ds-card details[open] summary::after{content:'–'}
+  .filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
+  .filter-grid label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:var(--muted)}
+  .filter-grid label.full{grid-column:1 / -1}
+  .filter-grid input,.filter-grid select{padding:7px 9px;border-radius:7px;border:1px solid var(--line);background:var(--paper);font-size:12.5px;width:100%;min-width:0}
+  .filter-foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11.5px;color:var(--muted)}
+
+  .empty-msg{text-align:center;padding:40px 20px;color:var(--muted);display:none}
+  .toast{position:fixed;bottom:22px;right:22px;max-width:420px;padding:14px 18px;border-radius:11px;background:#123f50;color:#fff;font-size:13.5px;font-weight:600;box-shadow:0 18px 45px rgba(0,0,0,.25);z-index:200;opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .2s,transform .2s}
+  .toast.show{opacity:1;transform:translateY(0)}
+  .toast.error{background:#8f2b2b}
+  .footer-note{margin-top:24px;color:var(--muted);font-size:12px;line-height:1.7;text-align:center}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">LM</div>
+      <div class="brand-text">
+        <small>LEARN ME · TAKE YOUR MIND UP</small>
+        <strong>Export Center</strong>
+      </div>
+    </div>
+    <nav class="top-links">
+      <a href="/admin/">Admin Hub</a>
+      <a href="/admin/django/">Django Admin</a>
+      <a href="/">Back to site</a>
+      <button type="button" id="theme-btn" aria-label="Toggle dark mode">Theme</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="card hero-main">
+      <span class="kicker">REAL EXCEL · GENERATED ON DEMAND</span>
+      <h1>Export anything. Instantly, in Excel.</h1>
+      <p>Download formatted, multi-sheet <strong>.xlsx</strong> workbooks (open directly in Excel, LibreOffice or Google Sheets) with filters, totals, foreign-key labels and frozen headers. Every file is built fresh in memory — nothing is ever stored on the server.</p>
+      <div class="pill-row">
+        <span class="pill"><span class="dot"></span>Staff access · Superuser for full backup</span>
+        <span class="pill">{{ datasets_payload|length }} curated datasets</span>
+        <span class="pill">{{ total_models }} database tables in full export</span>
+        <span class="pill">Safe from formula injection</span>
+      </div>
+    </div>
+
+    <div class="card full-card">
+      <span class="kicker">FULL DATABASE</span>
+      <h2>Complete database snapshot</h2>
+      <p>Every business and reference table as a separate formatted worksheet, plus an <strong>Overview</strong> index sheet. Foreign keys include both numeric IDs and readable labels.</p>
+      <button type="button" class="btn btn-primary" data-download="/exports/full/database.xlsx">⬇ Download full database (.xlsx)</button>
+      {% if is_superuser %}
+        <details class="restore">
+          <summary>Full restore backup (.json) — superuser only</summary>
+          <p style="margin-top:8px">For disaster recovery and exact restoration into Django, download the native JSON fixture (includes accounts). Password hashes are included, so store it securely.</p>
+          <div style="margin-top:10px">
+            <button type="button" class="btn btn-amber btn-sm" data-download="/exports/full/database.json">⬇ Download restore backup (.json)</button>
+          </div>
+          <p style="margin-top:8px">Restore into a fresh database with migrations applied:</p>
+          <pre>python manage.py migrate
+python manage.py loaddata learnme-db-backup-YYYYMMDD-HHMM.json</pre>
+        </details>
+      {% else %}
+        <div class="warn-note">Superuser-only: the full restore JSON backup (which contains credential hashes for exact restore) is restricted to superusers. You can download the complete Excel snapshot above.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card toolbar" aria-label="Dataset selection and filters">
+    <div class="toolbar-left">
+      <input type="search" id="search" class="search-input" placeholder="Search datasets (e.g. sales, students, stock…)" aria-label="Search datasets" />
+      <select id="group-filter" class="group-select" aria-label="Filter by workspace group">
+        <option value="">All workspace groups</option>
+        {% for group in dataset_groups %}<option value="{{ group }}">{{ group }}</option>{% endfor %}
+      </select>
+      <span class="selected-count" id="selected-count">0 selected</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" class="btn btn-secondary btn-sm" id="clear-selection">Clear selection</button>
+      <button type="button" class="btn btn-primary btn-sm" id="download-bundle" disabled>⬇ Download selected as one workbook</button>
+    </div>
+  </section>
+
+  <div id="groups-root"></div>
+  <div class="card empty-msg" id="empty-msg">No datasets match your search. Try clearing the search or choosing another workspace group.</div>
+
+  <p class="footer-note">
+    Learn Me Export Center · All exports are produced in memory per request (<code>Cache-Control: private, no-store</code>) and never written to disk.<br />
+    Excel workbooks include styled headers, frozen top row, auto-filters and column sizing. Dates are formatted and text starting with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> is escaped safely.
+  </p>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+{{ datasets_payload|json_script:"datasets-data" }}
+<script>
+(function () {
+  const datasets = JSON.parse(document.getElementById('datasets-data').textContent);
+  const root = document.getElementById('groups-root');
+  const searchEl = document.getElementById('search');
+  const groupEl = document.getElementById('group-filter');
+  const selectedCountEl = document.getElementById('selected-count');
+  const bundleBtn = document.getElementById('download-bundle');
+  const clearBtn = document.getElementById('clear-selection');
+  const emptyMsg = document.getElementById('empty-msg');
+  const toastEl = document.getElementById('toast');
+  const selected = new Set();
+  let toastTimer = null;
+  let busy = false;
+
+  const themeBtn = document.getElementById('theme-btn');
+  themeBtn.addEventListener('click', () => {
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    const next = isDark ? 'light' : 'dark';
+    if (next === 'dark') document.documentElement.dataset.theme = 'dark';
+    else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem('learnme:theme', next); } catch (e) {}
+  });
+
+  function toast(message, isError) {
+    toastEl.textContent = message;
+    toastEl.classList.toggle('error', !!isError);
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), isError ? 6500 : 4500);
+  }
+
+  function parseFilename(header, fallback) {
+    if (!header) return fallback;
+    const match = /filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i.exec(header);
+    return match ? decodeURIComponent(match[1]) : fallback;
+  }
+
+  async function downloadUrl(url, fallbackName) {
+    if (busy) { toast('Another download is already in progress. Please wait a moment…'); return; }
+    busy = true;
+    toast('Preparing your file — this runs fresh on the server…');
+    try {
+      const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html,application/json,*/*' } });
+      const disposition = response.headers.get('Content-Disposition') || '';
+      if (!response.ok || !disposition.toLowerCase().includes('attachment')) {
+        let detail = 'Could not generate the export (status ' + response.status + '). Please sign in again as staff and retry.';
+        try {
+          const data = await response.json();
+          if (data && data.detail) detail = data.detail;
+        } catch (e) {}
+        if (response.status === 401) detail += ' Open /admin/django/login/ or sign in from the site header.';
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const filename = parseFilename(disposition, fallbackName);
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+      const mb = blob.size / (1024 * 1024);
+      toast('Downloaded ' + filename + (mb >= 0.1 ? ' (' + mb.toFixed(2) + ' MB)' : ''));
+    } catch (err) {
+      toast(err && err.message ? err.message : 'Download failed. Please try again.', true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  document.querySelectorAll('[data-download]').forEach((btn) => {
+    btn.addEventListener('click', () => downloadUrl(btn.getAttribute('data-download'), 'learnme-export'));
+  });
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function renderFilterField(dsKey, f) {
+    const id = 'f-' + dsKey.replace(/\W+/g, '-') + '-' + f.name;
+    const fullClass = f.type === 'text' && (f.name === 'q' || f.name === 'search') ? ' class="full"' : '';
+    if (f.type === 'select') {
+      const opts = (f.options || []).map((o) => '<option value="' + escapeHtml(o.value) + '">' + escapeHtml(o.label) + '</option>').join('');
+      return '<label' + fullClass + '>' + escapeHtml(f.label) + '<select data-filter-name="' + escapeHtml(f.name) + '" id="' + id + '"><option value="">All</option>' + opts + '</select></label>';
+    }
+    return '<label' + fullClass + '>' + escapeHtml(f.label) + '<input type="' + (f.type === 'date' ? 'date' : 'text') + '" data-filter-name="' + escapeHtml(f.name) + '" placeholder="' + escapeHtml(f.placeholder || '') + '" id="' + id + '" /></label>';
+  }
+
+  const groups = new Map();
+  datasets.forEach((ds) => {
+    if (!groups.has(ds.group)) groups.set(ds.group, []);
+    groups.get(ds.group).push(ds);
+  });
+
+  groups.forEach((list, groupName) => {
+    const section = document.createElement('section');
+    section.className = 'group-section';
+    section.dataset.group = groupName;
+    section.innerHTML =
+      '<div class="group-header">' +
+        '<h2>' + escapeHtml(groupName) + ' <span class="count-chip">' + list.length + ' datasets</span></h2>' +
+        '<div><button type="button" class="link-btn" data-group-action="all" data-group="' + escapeHtml(groupName) + '">Select all in group</button> · ' +
+        '<button type="button" class="link-btn" data-group-action="none" data-group="' + escapeHtml(groupName) + '">Clear</button></div>' +
+      '</div><div class="grid"></div>';
+    const grid = section.querySelector('.grid');
+    list.forEach((ds) => {
+      const card = document.createElement('article');
+      card.className = 'card ds-card';
+      card.dataset.key = ds.key;
+      card.dataset.group = ds.group;
+      card.dataset.search = (ds.key + ' ' + ds.title + ' ' + ds.group + ' ' + ds.description).toLowerCase();
+      const filtersHtml = ds.filters && ds.filters.length
+        ? '<details><summary>Filters &amp; custom options</summary><div class="filter-grid">' +
+          ds.filters.map((f) => renderFilterField(ds.key, f)).join('') +
+          '</div><div class="filter-foot"><span>Filters apply to Download Excel below.</span><button type="button" class="link-btn" data-clear-filters>Reset</button></div></details>'
+        : '';
+      card.innerHTML =
+        '<div class="ds-top">' +
+          '<label class="ds-title-wrap"><input type="checkbox" data-select aria-label="Include ' + escapeHtml(ds.title) + ' in bundle" />' +
+          '<span class="ds-title">' + escapeHtml(ds.title) + '</span></label>' +
+          '<span class="ds-count">' + escapeHtml(ds.count) + ' rows</span>' +
+        '</div>' +
+        '<p class="ds-desc">' + escapeHtml(ds.description) + '</p>' +
+        filtersHtml +
+        '<div class="ds-actions">' +
+          '<button type="button" class="btn btn-primary btn-sm" data-export-ds>⬇ Download Excel (.xlsx)</button>' +
+          '<span class="ds-hint" style="font-size:11px;color:var(--muted)"></span>' +
+        '</div>';
+      grid.appendChild(card);
+
+      const checkbox = card.querySelector('[data-select]');
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) selected.add(ds.key); else selected.delete(ds.key);
+        card.classList.toggle('checked', checkbox.checked);
+        updateSelectionUI();
+      });
+
+      const hint = card.querySelector('.ds-hint');
+      card.querySelectorAll('[data-filter-name]').forEach((input) => {
+        input.addEventListener('input', () => {
+          const active = card.querySelectorAll('[data-filter-name]');
+          const count = Array.from(active).filter((el) => el.value.trim() !== '').length;
+          hint.textContent = count ? count + ' filter(s) active' : '';
+        });
+      });
+
+      const clearFiltersBtn = card.querySelector('[data-clear-filters]');
+      if (clearFiltersBtn) {
+        clearFiltersBtn.addEventListener('click', () => {
+          card.querySelectorAll('[data-filter-name]').forEach((el) => { el.value = ''; el.dispatchEvent(new Event('input')); });
+        });
+      }
+
+      card.querySelector('[data-export-ds]').addEventListener('click', () => {
+        const params = new URLSearchParams();
+        card.querySelectorAll('[data-filter-name]').forEach((el) => {
+          const val = el.value.trim();
+          if (val) params.set(el.getAttribute('data-filter-name'), val);
+        });
+        const qs = params.toString();
+        downloadUrl('/exports/xlsx/' + encodeURIComponent(ds.key) + '/' + (qs ? '?' + qs : ''), 'learnme-' + ds.key + '.xlsx');
+      });
+    });
+    root.appendChild(section);
+  });
+
+  function updateSelectionUI() {
+    selectedCountEl.textContent = selected.size + ' selected';
+    bundleBtn.disabled = selected.size === 0;
+  }
+
+  bundleBtn.addEventListener('click', () => {
+    if (!selected.size) return;
+    const keys = Array.from(selected);
+    if (keys.length > 12) {
+      toast('Please select up to 12 datasets per combined workbook (you selected ' + keys.length + ').', true);
+      return;
+    }
+    downloadUrl('/exports/bundle.xlsx?datasets=' + encodeURIComponent(keys.join(',')), 'learnme-workbook.xlsx');
+  });
+
+  clearBtn.addEventListener('click', () => {
+    selected.clear();
+    document.querySelectorAll('[data-select]').forEach((cb) => { cb.checked = false; cb.closest('.ds-card').classList.remove('checked'); });
+    updateSelectionUI();
+  });
+
+  root.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-group-action]');
+    if (!btn) return;
+    const groupName = btn.getAttribute('data-group');
+    const action = btn.getAttribute('data-group-action');
+    root.querySelectorAll('.ds-card').forEach((card) => {
+      if (card.dataset.group !== groupName || card.style.display === 'none') return;
+      const cb = card.querySelector('[data-select]');
+      const want = action === 'all';
+      cb.checked = want;
+      card.classList.toggle('checked', want);
+      if (want) selected.add(card.dataset.key); else selected.delete(card.dataset.key);
+    });
+    updateSelectionUI();
+  });
+
+  function applyFilter() {
+    const q = searchEl.value.trim().toLowerCase();
+    const g = groupEl.value;
+    let visible = 0;
+    root.querySelectorAll('.ds-card').forEach((card) => {
+      const show = (!q || card.dataset.search.includes(q)) && (!g || card.dataset.group === g);
+      card.style.display = show ? '' : 'none';
+      if (show) visible += 1;
+    });
+    root.querySelectorAll('.group-section').forEach((section) => {
+      const anyVisible = Array.from(section.querySelectorAll('.ds-card')).some((c) => c.style.display !== 'none');
+      section.style.display = anyVisible ? '' : 'none';
+    });
+    emptyMsg.style.display = visible === 0 ? 'block' : 'none';
+  }
+
+  searchEl.addEventListener('input', applyFilter);
+  groupEl.addEventListener('change', applyFilter);
+})();
+</script>
+</body>
+</html>
